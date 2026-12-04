@@ -25,10 +25,11 @@ public sealed class Team
     /// <summary>
     /// The versions that this Kiler wrote (<see cref="TakeWritten"/>) since the team last followed a load, by key; kept under the
     /// lock. The watch raises a load after it has let go of the copy, so the next load that the team follows may have ended
-    /// before the write: <see cref="Follow"/> takes no older version of these from it (core.md, "The team"). The loads after it
-    /// started after the write, as the watch runs one load at a time and raises its events before the next.
+    /// before the write: <see cref="Follow"/> takes from it nothing that the write replaced (<see cref="Wrote.Hides"/>, core.md,
+    /// "The team"). The loads after it started after the write, as the watch runs one load at a time and raises its events
+    /// before the next.
     /// </summary>
-    private readonly Dictionary<DocumentKey, int> _written = [];
+    private readonly Dictionary<DocumentKey, Wrote> _written = [];
 
     /// <summary>Reads the team from the documents of <paramref name="copy"/>, as the last load left them.</summary>
     public Team(DataCopy copy)
@@ -85,10 +86,16 @@ public sealed class Team
                 }
             }
 
+            HashSet<DocumentKey>? listed = null;
             foreach (var loaded in load.Changed)
             {
-                // A load that ended before a write of this Kiler: its older version does not take the place of the write.
-                if (_written.TryGetValue(loaded.Key, out var wrote) && loaded.Read.Document?.Version < wrote)
+                // A load that ended before a write of this Kiler does not take the place of the write with what the write
+                // replaced, unless the copy lists the file as changed outside Kiler now: a change after the write, which the
+                // load that gives it lists, is taken (M4.16c security review), and a write, or a write back, lets go of the one
+                // before it.
+                if (_written.TryGetValue(loaded.Key, out var wrote)
+                    && wrote.Hides(loaded.Read.Document?.Version)
+                    && !(listed ??= ListedOutside()).Contains(loaded.Key))
                 {
                     continue;
                 }
@@ -149,6 +156,75 @@ public sealed class Team
                 : new TeamFiles(TeamFile<LevelsFile>.Written(written, levels.AsRead(written)), files.Settings, files.Users, files.Templates, files.KeptLevels, files.KeptSettings, files.KeptTemplates));
     }
 
+    /// <summary>Replaces the version <paramref name="version"/> of <c>settings.json</c> through the copy (M4.16c), as <see cref="Replace(LevelsFile, int)"/> does <c>levels.json</c>.</summary>
+    /// <exception cref="IOException">The share could not be reached before a load said so (core.md, "Calling the layer").</exception>
+    /// <exception cref="UnauthorizedAccessException">The share refused the write before a load said so.</exception>
+    public WriteResult Replace(SettingsFile settings, int version)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return TakeWritten(
+            SettingsFile.Key,
+            _copy.Replace(SettingsFile.Key, version, settings.ToContent()),
+            (files, written) => files.Settings?.Version > written
+                ? null
+                : new TeamFiles(files.Levels, TeamFile<SettingsFile>.Written(written, settings.AsRead(written)), files.Users, files.Templates, files.KeptLevels, files.KeptSettings, files.KeptTemplates));
+    }
+
+    /// <summary>Replaces the version <paramref name="version"/> of a template through the copy (M4.16c), as <see cref="Replace(LevelsFile, int)"/> does <c>levels.json</c>.</summary>
+    /// <exception cref="IOException">The share could not be reached before a load said so (core.md, "Calling the layer").</exception>
+    /// <exception cref="UnauthorizedAccessException">The share refused the write before a load said so.</exception>
+    public WriteResult Replace(TemplateFile template, int version)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        return TakeWritten(
+            template.Key,
+            _copy.Replace(template.Key, version, template.ToContent()),
+            (files, written) => files.Templates.TryGetValue(template.Id, out var had) && had.Version > written
+                ? null
+                : WithTemplate(files, TeamFile<TemplateFile>.Written(written, template.AsRead(written))));
+    }
+
+    /// <summary>
+    /// The change outside Kiler of the document <paramref name="key"/> in its folder that the copy lists for a restore
+    /// (<see cref="DataCopy.ToRestore"/>), or <c>null</c>: what <see cref="WriteBack"/> writes back (M4.16c).
+    /// </summary>
+    public OutsideChange? ChangeOutside(DocumentKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        foreach (var change in _copy.ToRestore())
+        {
+            if (change.Key == key && !change.InTrash)
+            {
+                return change;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Writes back a change outside Kiler of <c>levels.json</c>, <c>settings.json</c> or a template in its folder, as
+    /// <see cref="ChangeOutside"/> gave it (M4.16c, <see cref="DataCopy.WriteBack"/>): its last good bytes go back on the share as
+    /// they are, at their version, and the team takes their model at that version, as <see cref="Replace(LevelsFile, int)"/>
+    /// takes a write, read from the bytes that the copy keeps apart, before the write, as no load gives what this Kiler wrote.
+    /// The versions that the team keeps stay as they are, as for a replace: the version written back is one of them, and at
+    /// the same version the file on the share comes first.
+    /// </summary>
+    /// <exception cref="ArgumentException">The change is not of <c>levels.json</c>, <c>settings.json</c> or a template in its folder.</exception>
+    /// <exception cref="IOException">The share could not be reached before a load said so (core.md, "Calling the layer").</exception>
+    /// <exception cref="UnauthorizedAccessException">The share refused the write before a load said so.</exception>
+    public WriteResult WriteBack(OutsideChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change.Key, nameof(change));
+        if (change.InTrash || (change.Key != LevelsFile.Key && change.Key != SettingsFile.Key && !IsTemplate(change.Key)))
+        {
+            throw new ArgumentException("The team writes back levels.json, settings.json and the templates in their folder only.", nameof(change));
+        }
+
+        var apart = _copy.KeptApart(change.Key);
+        return TakeWritten(change.Key, _copy.WriteBack(change), (files, written) => apart?.Version == written ? WithWrittenBack(files, apart) : null, back: true);
+    }
+
     /// <summary>
     /// Reads the team again from the documents of the copy: after <see cref="DataWatch.Failed"/> and at each
     /// <see cref="DataWatch.OfflineChanged"/>, as no later load gives what the load took (core.md). It reads every document of
@@ -165,8 +241,9 @@ public sealed class Team
     /// <summary>
     /// Takes a write of this Kiler into <see cref="Files"/> under the lock, when it is written: <paramref name="put"/> gives the
     /// files with it at its new version, or <c>null</c> when a load has brought in a newer version meanwhile, which stays.
+    /// <paramref name="back"/> says that it is a write back (<see cref="WriteBack"/>), at a version that the file had.
     /// </summary>
-    private WriteResult TakeWritten(DocumentKey key, WriteResult written, Func<TeamFiles, int, TeamFiles?> put)
+    private WriteResult TakeWritten(DocumentKey key, WriteResult written, Func<TeamFiles, int, TeamFiles?> put, bool back = false)
     {
         if (written.Outcome != WriteOutcome.Written)
         {
@@ -180,16 +257,52 @@ public sealed class Team
                 _files = files;
             }
 
-            _written[key] = written.Version;
+            _written[key] = new Wrote(written.Version, back);
         }
 
         return written;
     }
 
+    /// <summary>
+    /// The documents of the root that the copy lists as changed outside Kiler now (<see cref="DataCopy.ToRestore"/>), for
+    /// <see cref="Follow"/>, under the lock of the team, as <see cref="Reload"/> reads the copy under it. The share is not touched.
+    /// </summary>
+    private HashSet<DocumentKey> ListedOutside() =>
+        [.. _copy.ToRestore().Where(change => !change.InTrash).Select(change => change.Key)];
+
     private static TeamFiles? WithUser(TeamFiles files, UserFile user, int version) =>
         files.Users.TryGetValue(user.Account, out var had) && had.Version > version
             ? null
             : new TeamFiles(files.Levels, files.Settings, files.Users.SetItem(user.Account, TeamFile<UserFile>.Written(version, user)), files.Templates, files.KeptLevels, files.KeptSettings, files.KeptTemplates);
+
+    private static TeamFiles WithTemplate(TeamFiles files, TeamFile<TemplateFile> template) =>
+        new(files.Levels, files.Settings, files.Users, files.Templates.SetItem(template.Model!.Id, template), files.KeptLevels, files.KeptSettings, files.KeptTemplates);
+
+    /// <summary>
+    /// <paramref name="files"/> with the document that <see cref="WriteBack"/> wrote back, read as the copy kept it apart; or
+    /// <c>null</c> when a load has brought in a newer version meanwhile, which stays. A file damaged or gone has no version.
+    /// </summary>
+    private static TeamFiles? WithWrittenBack(TeamFiles files, Document document)
+    {
+        var key = document.Key;
+        if (key == LevelsFile.Key)
+        {
+            return files.Levels?.Version > document.Version
+                ? null
+                : new TeamFiles(TeamFile<LevelsFile>.Of(document, LevelsFile.TryRead), files.Settings, files.Users, files.Templates, files.KeptLevels, files.KeptSettings, files.KeptTemplates);
+        }
+
+        if (key == SettingsFile.Key)
+        {
+            return files.Settings?.Version > document.Version
+                ? null
+                : new TeamFiles(files.Levels, TeamFile<SettingsFile>.Of(document, SettingsFile.TryRead), files.Users, files.Templates, files.KeptLevels, files.KeptSettings, files.KeptTemplates);
+        }
+
+        return files.Templates.TryGetValue(key.Id, out var had) && had.Version > document.Version
+            ? null
+            : new TeamFiles(files.Levels, files.Settings, files.Users, files.Templates.SetItem(key.Id, TeamFile<TemplateFile>.Of(document, TemplateFile.TryRead)), files.KeptLevels, files.KeptSettings, files.KeptTemplates);
+    }
 
     /// <summary>
     /// Reads the team from the documents of <paramref name="copy"/>, with the versions that it keeps of each template that it
@@ -326,6 +439,18 @@ public sealed class Team
     /// <summary>A document of <c>users\</c> of the data folder, not of a private folder.</summary>
     private static bool IsUser(DocumentKey key) => key.Account is null && key.Folder == DataFolder.Users;
 
+    /// <summary>A write of this Kiler since the team last followed a load: its version, and whether it was a write back.</summary>
+    private readonly record struct Wrote(int Version, bool Back)
+    {
+        /// <summary>
+        /// Whether a load that ended before the write can have given <paramref name="version"/> of the file, which the write
+        /// replaced: an older version, a file damaged (<c>null</c>), which a write back can have replaced (M4.16c), and, before
+        /// a write back, a change outside Kiler at the version written back, such as a second edit in place (M4.16c security
+        /// review). A write through the copy makes a new version, so only a write back meets its own.
+        /// </summary>
+        public bool Hides(int? version) => (version ?? 0) < Version || (Back && version == Version);
+    }
+
     /// <summary>A document of <c>templates\</c> of the data folder.</summary>
     private static bool IsTemplate(DocumentKey key) => key.Account is null && key.Folder == DataFolder.Templates;
 }
@@ -408,6 +533,18 @@ public sealed class TeamFiles
 
     /// <summary>The newest version of <c>settings.json</c> that <paramref name="publicKey"/> verifies, or <c>null</c>: the automatic lock takes its minutes.</summary>
     public SealedFile<SettingsFile>? SealedSettings(string publicKey) => SealedFor(publicKey).Settings;
+
+    /// <summary>
+    /// The newest version of the template <paramref name="id"/> that <paramref name="publicKey"/> verifies, as
+    /// <see cref="SealedLevels"/> gives <c>levels.json</c>, or <c>null</c>: the one that <see cref="TemplatesFor"/> gives a
+    /// session, with whether it is the file on the share, for the put back (M4.16c).
+    /// </summary>
+    public SealedFile<TemplateFile>? SealedTemplate(string publicKey, string id)
+    {
+        ArgumentNullException.ThrowIfNull(publicKey);
+        ArgumentNullException.ThrowIfNull(id);
+        return Newest(Templates.GetValueOrDefault(id), KeptTemplates.TryGetValue(id, out var kept) ? kept : [], publicKey);
+    }
 
     /// <summary>
     /// The <c>levels.json</c> that a request of <paramref name="session"/> takes, for the names, the levels of a form and the

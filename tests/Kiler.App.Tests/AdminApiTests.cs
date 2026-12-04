@@ -342,6 +342,44 @@ public sealed class AdminApiTests : IDisposable
         Assert.Equal("Mine", (string?)onShare["levels"]![1]!["name"]);
     }
 
+    /// <summary>
+    /// The put back (M4.16c): a <c>levels.json</c> changed on the share without the seal, after the copy of this Kiler saw the
+    /// sealed one, is written as the sealed version at the version after it, which the rename then writes over; a file whose
+    /// sealed version is on the share answers with its version and writes nothing; a template that is not there has no
+    /// sealed version.
+    /// </summary>
+    [Fact]
+    public async Task PutBack_OfALevelsJsonWithoutTheSeal_WritesTheSealedVersion_AndTheRenameIsDone()
+    {
+        using (var first = NewData(guestMode: false))
+        {
+            await using var started = await StartAsync(first, MadeUpKiler.Admin);
+        }
+
+        var levels = MadeUpKiler.Levels;
+        _writer!.Replace(LevelsFile.Key, 1, new LevelsFile([.. levels.Levels.Select(entry => entry.Level == 1 ? entry with { Name = "Mine" } : entry)], levels.Recovery).ToContent());
+        foreach (var template in MadeUpKiler.Templates())
+        {
+            _writer.Create(template.Key, template.ToContent());
+        }
+
+        using var data = OpenData("Kiler");
+        await using var server = await StartAsync(data, MadeUpKiler.Admin);
+        using var client = await SignedInAsync(server);
+
+        var putBack = await ActAsync(client, HttpMethod.Post, "/api/admin/levels/put-back", null);
+
+        Assert.Equal(3, (int?)putBack["version"]);
+        var onShare = Assert.IsType<JsonObject>(JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(DataFolder, "levels.json"), Cancel)));
+        Assert.Equal((3, "Team"), ((int?)onShare["version"], (string?)onShare["levels"]![1]!["name"]));
+        Assert.Equal("Guest,Staff,Prod", Names(await ActAsync(client, HttpMethod.Put, "/api/admin/levels/1", new JsonObject { ["name"] = "Staff" })));
+        Assert.Equal(4, (int?)(await ActAsync(client, HttpMethod.Post, "/api/admin/levels/put-back", null))["version"]);
+        Assert.Equal(1, (int?)(await ActAsync(client, HttpMethod.Post, "/api/admin/settings/put-back", null))["version"]);
+        Assert.Equal(1, (int?)(await ActAsync(client, HttpMethod.Post, "/api/admin/templates/db/put-back", null))["version"]);
+        using var nope = await SendAsync(client, HttpMethod.Post, "/api/admin/templates/nope/put-back", null);
+        await AssertErrorAsync(nope, HttpStatusCode.Conflict, AdminApi.Message(AdminOutcome.NoSealedVersion));
+    }
+
     /// <summary>Every admin endpoint, with a body that would be done.</summary>
     private static IEnumerable<(HttpMethod Method, string Path, JsonObject? Body)> Endpoints() =>
     [
@@ -351,6 +389,9 @@ public sealed class AdminApiTests : IDisposable
         (HttpMethod.Put, $"/api/admin/users/{MadeUpKiler.User}/rights", Rights(true, true, shownCanEdit: false, shownIsAdmin: false)),
         (HttpMethod.Get, "/api/admin/levels", null),
         (HttpMethod.Put, "/api/admin/levels/1", new JsonObject { ["name"] = "Staff" }),
+        (HttpMethod.Post, "/api/admin/levels/put-back", null),
+        (HttpMethod.Post, "/api/admin/settings/put-back", null),
+        (HttpMethod.Post, "/api/admin/templates/db/put-back", null),
     ];
 
     /// <summary>The body of a change of the rights, with the rights that the list showed (M4.14).</summary>

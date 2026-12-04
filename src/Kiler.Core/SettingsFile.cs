@@ -76,6 +76,10 @@ public sealed class SettingsFile : ISealedFile
     /// <summary>The content of the document, without <c>id</c> and <c>version</c>, which the layer adds, and with its <c>stamp</c>.</summary>
     public JsonObject ToContent() => Content(Stamp);
 
+    /// <summary>The file as a Kiler reads its <see cref="ToContent"/> at <paramref name="version"/>, as <see cref="LevelsFile.AsRead"/>: what the team takes after its write (M4.16c).</summary>
+    internal SettingsFile AsRead(int version) =>
+        new(GuestMode, AutoLockMinutes, FileSeal.Read(SealPurpose.Settings, Key, version, Content(stamp: null), Stamp));
+
     internal static bool TryRead(DocumentKey key, int version, JsonObject content, [NotNullWhen(true)] out SettingsFile? settings, [NotNullWhen(false)] out string? invalid)
     {
         if (key != Key)

@@ -18,6 +18,7 @@ namespace Kiler.App;
 [JsonSerializable(typeof(LevelRequest))]
 [JsonSerializable(typeof(LevelsResponse))]
 [JsonSerializable(typeof(PathStashResponse))]
+[JsonSerializable(typeof(PutBackResponse))]
 [JsonSerializable(typeof(RecordRequest))]
 [JsonSerializable(typeof(RecordResponse))]
 [JsonSerializable(typeof(RecordsResponse))]

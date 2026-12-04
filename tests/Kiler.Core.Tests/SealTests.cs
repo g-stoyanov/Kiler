@@ -138,6 +138,27 @@ public sealed class SealTests : IDisposable
     }
 
     [Fact]
+    public void TheTeam_TakesSettingsJsonAndATemplateThatItWrote_AsReadAtTheVersionOfTheWrite()
+    {
+        // As levels.json (M4.16c, the writes of the put back).
+        using var data = new TestData();
+        data.WriteAndRead(SettingsFile.Key, Settings().ToContent());
+        data.WriteAndRead(DemoTemplate, Template().ToContent());
+        var team = new Team(data.Copy);
+
+        Assert.Equal(WriteOutcome.Written, team.Replace(Settings().Sealed(_admin, 2), 1).Outcome);
+        Assert.Equal(WriteOutcome.Written, team.Replace(Template().Sealed(_admin, 2), 1).Outcome);
+        Assert.True(team.Files.Settings?.Model?.IsSealedBy(_admin.PublicKey));
+        Assert.True(team.Files.Templates["demo"].Model?.IsSealedBy(_admin.PublicKey));
+
+        Assert.Equal(WriteOutcome.Written, team.Replace(Settings().Sealed(_admin, 2), 2).Outcome);
+        Assert.Equal(WriteOutcome.Written, team.Replace(Template().Sealed(_admin, 2), 2).Outcome);
+        Assert.Equal((3, 3), (team.Files.Settings?.Version, team.Files.Templates["demo"].Version));
+        Assert.False(team.Files.Settings?.Model?.IsSealedBy(_admin.PublicKey));
+        Assert.False(team.Files.Templates["demo"].Model?.IsSealedBy(_admin.PublicKey));
+    }
+
+    [Fact]
     public void Sealed_KeepsTheValues_AndWritesTheStampLast()
     {
         var levels = Levels();

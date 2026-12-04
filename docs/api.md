@@ -231,6 +231,9 @@ These rules are for M5.4 and M5.8; the page follows them in its form.
 | `PUT /api/admin/stashes/{id}` | `Admin` | a rename of a stash | M6.22 |
 | `POST /api/admin/stashes/{id}/merge` | `Admin` | a merge of a stash into another | M6.22 |
 | `DELETE /api/admin/stashes/{id}?version=<n>` | `Admin` | a delete of a stash | M6.22 |
+| `POST /api/admin/levels/put-back` | `Admin` | the put back of the sealed `levels.json` | M4.16c |
+| `POST /api/admin/settings/put-back` | `Admin` | the put back of the sealed `settings.json` | M4.16c |
+| `POST /api/admin/templates/{id}/put-back` | `Admin` | the put back of a sealed template | M4.16c |
 
 Each endpoint can also give the 403s of "Rights" and the 409 without data; they are not repeated below.
 
@@ -505,6 +508,27 @@ Deletes a stash that no shared record has, over the version that the admin read:
 - 404: as for a rename.
 - 409: a shared record has it: "2 records are in this stash, so it cannot be deleted. Merge it into another stash instead." ("A record is in this stash, …" for one); and the 409s of a rename, without the name.
 
+### `POST /api/admin/levels/put-back`, `POST /api/admin/settings/put-back` and `POST /api/admin/templates/{id}/put-back`
+
+Puts back the newest version of `levels.json`, `settings.json` or the template `{id}` that the admin key sealed (M4.16c; the button "Put back the sealed version" of the Alerts screen is M4.19), so that every Kiler takes it. A Kiler takes the sealed version with the highest number among the shared folder and its local copy ([tasks/M4.md](tasks/M4.md), "A seal that fails"), so the put back writes it at a version that no sealed version that a copy keeps is above (decided by the user in M4.16c):
+
+```json
+{ "version": 5 }
+```
+
+- No body. The answer is 200 with the version of the sealed file on the shared folder after the put back.
+- While the sealed version is the file on the shared folder, nothing is written.
+- Else, in at most two writes. First, a change outside Kiler of the file that the local copy reports (edited in place, at a version out of order, damaged, or gone) goes back: its last good bytes, as the copy keeps them, at their version, so every copy that has the same bytes takes them as good again; when they are the sealed version, it is back. Then, when the sealed version is still not on the shared folder, as the copy keeps it in its history under a newer version that is not sealed, its content is sealed again at the version after the one on the shared folder and written over it. When the first write is done and the second is not, the shared folder keeps a version that every copy knows, and the next put back makes the second alone.
+- The file written is the admin's, and a version sealed again keeps only the members that this Kiler knows.
+- 403: the 403s of "Rights", and the admin signs in again when `levels.json` has other checks than those of the sign-in, as for every admin action.
+- 409, each with the sentence of `AdminApi.Message`:
+  - no version of the file that an admin sealed, on the shared folder or in the local copy, also of a template that neither has or an id that cannot be one: "Neither the shared folder nor this Kiler has a version of the file that an admin sealed, so there is nothing to put back.";
+  - the history of the shared folder has a later version than the one written back, which other Kilers wrote and this copy did not see (`WriteOutcome.Behind`): "The shared folder has versions of the file that this Kiler has not seen, so its sealed version is not put back over them. An admin whose Kiler has seen them can put it back.";
+  - the file on the shared folder is at a version below the sealed one, without a change outside Kiler that the copy reports, as after the copy forgot one: "The file in the shared folder is at a version below the one that an admin sealed last, which a write cannot pass. Copy the sealed version back from the history in the shared folder by hand.";
+  - the file on the shared folder is at version 1,000,000,000 or above (`AdminActions.MaxPutBackVersion`), which someone set, so a sealed version after it could stay the newest for good, as no version follows 2,147,483,647 (decided by the user after the M4.16c security review): "The file in the shared folder is at a version far above any that Kiler writes, which someone set. Copy the sealed version back from the history in the shared folder by hand.";
+  - the file has changed meanwhile, or it is gone and the copy has not reported it yet (some 30 s after it went): "The file has changed meanwhile. Read it again and try once more.";
+  - offline, the slot of another write, and the other outcomes of a write, as for the other admin actions.
+
 ## Decided in M5.1
 
 Settled with the user, as the plan does not say:
@@ -530,5 +554,5 @@ Not planned until the exam:
 
 M6 step 9, decided in M6.11 (the event with the user, before the code):
 
-- **The event.** The event stream `/api/events` sends `changed`, with no data, as it sends `session`: the page reads again what it shows, from the endpoints, which say only what its session may read. Kiler sends it after a load of the shared folder that gave a document new, changed, gone or changed outside Kiler, or a change of the trash; after a load that failed, and at each change of offline, as Kiler reads its records again then; and after each answer of success of a write of this Kiler, which no load gives (`POST` and `PUT /api/records`, `DELETE /api/records/{id}`, `POST /api/trash/{id}/restore`, `POST /api/records/{id}/history/{version}/restore`, `POST /api/stashes`, and the rename, the merge and the delete of a stash under `/api/admin/stashes`), so the other pages of this Kiler see it too. A write of this Kiler gives a second `changed` at the next load (within about 10 s), which reads back the owner of the file it wrote; so does an admin action on the users or the levels, which has no event of its own. Changes that come before the stream has sent the event of an earlier one give one event, after a `session` that comes with them.
+- **The event.** The event stream `/api/events` sends `changed`, with no data, as it sends `session`: the page reads again what it shows, from the endpoints, which say only what its session may read. Kiler sends it after a load of the shared folder that gave a document new, changed, gone or changed outside Kiler, or a change of the trash; after a load that failed, and at each change of offline, as Kiler reads its records again then; and after each answer of success of a write of this Kiler, which no load gives (`POST` and `PUT /api/records`, `DELETE /api/records/{id}`, `POST /api/trash/{id}/restore`, `POST /api/records/{id}/history/{version}/restore`, `POST /api/stashes`, and the rename, the merge and the delete of a stash under `/api/admin/stashes`), so the other pages of this Kiler see it too. A write of this Kiler gives a second `changed` at the next load (within about 10 s), which reads back the owner of the file it wrote; so does an admin action on the users or the levels, or a put back (M4.16c), which has no event of its own. Changes that come before the stream has sent the event of an earlier one give one event, after a `session` that comes with them.
 - **The activity** (decided by the user). From a `changed` event until the user's next input in the page (a key, a pointer, a click, a text typed another way, or Back and Forward of the browser), the page sends each `GET` with the header `Kiler-Activity: none`, and Kiler does not count it as activity for the automatic lock; otherwise a page that the changes of others keep reading would never lock. Kiler takes the header only on a `GET`, so a write and the request of a secret are always activity; the header can only make the lock come sooner. A read that a click or a key starts counts as before.

@@ -26,12 +26,21 @@ namespace Kiler.Core;
 /// the rights that keeps the level and the keys is <see cref="AdminOutcome.UserNotSealed"/>, as is making an admin of a
 /// file that says <c>isAdmin</c> itself (M4.14 security review). A rename seals only a
 /// <c>levels.json</c> that the admin key sealed (<see cref="AdminOutcome.LevelsNotSealed"/>, decided by the user in M4.14).
+/// The put back (M4.16c, <see cref="PutBackLevels"/>, <see cref="PutBackSettings"/>, <see cref="PutBackTemplate"/>) writes
+/// the newest version of a whole file that the admin key sealed back on the share.
 /// </para>
 /// </summary>
 public static class AdminActions
 {
     public const string AccountInvalid =
         "account is not a name of 1 to 64 letters a to z, digits, '.', '-' and '_', with no '.' at its start or end, nor a name of a device.";
+
+    /// <summary>
+    /// The highest version that a put back seals (decided by the user in M4.16c, after its security review): anyone who can
+    /// write the share can set the version of a file up to <see cref="int.MaxValue"/>, and a sealed version at the end of the
+    /// range would be the newest in every copy for good, as no version can follow it. No file of a team comes near it.
+    /// </summary>
+    public const int MaxPutBackVersion = 1_000_000_000;
 
     /// <summary>
     /// Whether the keys of <paramref name="user"/> are those of the levels 1 to its level, no more and no fewer: the list of
@@ -240,8 +249,63 @@ public static class AdminActions
             return new(AdminOutcome.Done, Levels: levels);
         }
 
+        // A version that has no next one (M4.16c security review): the seal of version + 1 would overflow.
+        if (version == int.MaxValue)
+        {
+            return new(AdminOutcome.NotWritten);
+        }
+
         var renamed = admin.UseAdminKey(adminKey => new LevelsFile(entries, levels.Recovery).Sealed(adminKey, version + 1));
         return Write(() => team.Replace(renamed, version), version, new(AdminOutcome.Done, Levels: renamed));
+    }
+
+    /// <summary>Puts back the newest <c>levels.json</c> that the admin key sealed (M4.16c), as <see cref="PutBack{T}"/> says.</summary>
+    /// <exception cref="SessionLockedException">The session was locked before or while it sealed.</exception>
+    public static AdminResult PutBackLevels(Session admin, Team team) =>
+        PutBack(
+            admin,
+            team,
+            LevelsFile.Key,
+            (files, publicKey) => files.SealedLevels(publicKey),
+            files => files.Levels,
+            (levels, adminKey, version) => levels.Sealed(adminKey, version),
+            (levels, version) => team.Replace(levels, version));
+
+    /// <summary>Puts back the newest <c>settings.json</c> that the admin key sealed (M4.16c), as <see cref="PutBack{T}"/> says.</summary>
+    /// <exception cref="SessionLockedException">The session was locked before or while it sealed.</exception>
+    public static AdminResult PutBackSettings(Session admin, Team team) =>
+        PutBack(
+            admin,
+            team,
+            SettingsFile.Key,
+            (files, publicKey) => files.SealedSettings(publicKey),
+            files => files.Settings,
+            (settings, adminKey, version) => settings.Sealed(adminKey, version),
+            (settings, version) => team.Replace(settings, version));
+
+    /// <summary>
+    /// Puts back the newest version of the template <paramref name="id"/> that the admin key sealed (M4.16c), as
+    /// <see cref="PutBack{T}"/> says. An id that cannot be one, or of a template that neither the share nor the copy has, has
+    /// no sealed version.
+    /// </summary>
+    /// <exception cref="SessionLockedException">The session was locked before or while it sealed.</exception>
+    public static AdminResult PutBackTemplate(Session admin, Team team, string? id)
+    {
+        if (!StorageName.IsValid(id))
+        {
+            // Checked as an admin first, as every action.
+            ArgumentNullException.ThrowIfNull(team);
+            return TryLevels(admin, team.Files, out _, out var refusal) ? new(AdminOutcome.NoSealedVersion) : new(refusal);
+        }
+
+        return PutBack(
+            admin,
+            team,
+            TemplateFile.KeyOf(id),
+            (files, publicKey) => files.SealedTemplate(publicKey, id),
+            files => files.Templates.GetValueOrDefault(id),
+            (template, adminKey, version) => template.Sealed(adminKey, version),
+            (template, version) => team.Replace(template, version));
     }
 
     /// <summary>
@@ -279,6 +343,126 @@ public static class AdminActions
 
         refusal = default;
         return true;
+    }
+
+    /// <summary>
+    /// Puts back the newest version of a whole file of the team that the admin key sealed, <c>levels.json</c>,
+    /// <c>settings.json</c> or a template, so that every copy takes it (M4.16c, decided by the user): at a version that no sealed
+    /// version that a copy may keep is above, as a Kiler takes the one with the highest number (M4.16a). Nothing is written
+    /// while it is the file on the share. Else, in at most two writes:
+    /// <list type="number">
+    /// <item>A change outside Kiler of the file that the copy lists for a restore (edited in place, at a version out of order,
+    /// damaged, or gone) goes back first: its last good bytes, as they are, at their version (<see cref="Team.WriteBack"/>),
+    /// so every copy with the same bytes takes them as good again. When they are the sealed version, it is put back.</item>
+    /// <item>When the sealed version is still not the file on the share, as it is in the history of the copy under a newer
+    /// version that is not sealed, its model is sealed at the version after the one on the share and written over it
+    /// (<c>Replace</c>), which is above every version that a copy keeps.</item>
+    /// </list>
+    /// When the first write is done and the second is not, the share keeps a version that every copy knows, and the next put
+    /// back takes the second step alone. Refused: a file without a sealed version (<see cref="AdminOutcome.NoSealedVersion"/>);
+    /// a write back of a version that the history of the share has a later one of, which other Kilers wrote
+    /// (<see cref="AdminOutcome.Behind"/>); and a file on the share below the sealed version, as after the copy forgot its
+    /// change outside Kiler, which a write cannot pass (<see cref="AdminOutcome.SealedAbove"/>); and a file on the share at
+    /// <see cref="MaxPutBackVersion"/> or above, whose next version someone could make the newest for good
+    /// (<see cref="AdminOutcome.VersionTooHigh"/>). The sealed model is sealed again with the members that this Kiler knows
+    /// (M4.11).
+    /// </summary>
+    /// <param name="admin">The admin's session, as for every action.</param>
+    /// <param name="team">The team, which writes.</param>
+    /// <param name="key">The document of the file.</param>
+    /// <param name="newestOf">The newest version that a public key verifies (<see cref="TeamFiles.SealedLevels"/>).</param>
+    /// <param name="onShareOf">The file on the share as the team has it.</param>
+    /// <param name="seal">The model sealed by the admin key for a version.</param>
+    /// <param name="replace">The write of a model over a version, through the team.</param>
+    /// <exception cref="SessionLockedException">The session was locked before or while it sealed.</exception>
+    private static AdminResult PutBack<T>(
+        Session admin,
+        Team team,
+        DocumentKey key,
+        Func<TeamFiles, string, SealedFile<T>?> newestOf,
+        Func<TeamFiles, TeamFile<T>?> onShareOf,
+        Func<T, AdminKey, int, T> seal,
+        Func<T, int, WriteResult> replace)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(team);
+        var files = team.Files;
+        if (!TryLevels(admin, files, out _, out var refusal))
+        {
+            return new(refusal);
+        }
+
+        // HoldsAdminKey, which TryLevels checked, means a public key.
+        var publicKey = admin.AdminPublicKey!;
+        if (newestOf(files, publicKey) is not { } newest)
+        {
+            return new(AdminOutcome.NoSealedVersion);
+        }
+
+        if (!newest.OnShare && team.ChangeOutside(key) is { } change)
+        {
+            if (WriteBack(team, change) is { Outcome: not AdminOutcome.Done } notWrittenBack)
+            {
+                return notWrittenBack;
+            }
+
+            // The version kept apart is now the file on the share, and the sealed one is the same or in the history.
+            files = team.Files;
+            newest = newestOf(files, publicKey) ?? newest;
+        }
+
+        if (newest.OnShare)
+        {
+            return new(AdminOutcome.Done, Version: newest.Version);
+        }
+
+        // A file on the share that does not fit its model has a version all the same; one damaged or gone has none, as a load
+        // has given it and the copy has not reported it yet (a file gone is reported some 30 s later): try again then.
+        if (onShareOf(files) is not { Version: { } version })
+        {
+            return new(AdminOutcome.Changed);
+        }
+
+        if (version < newest.Version)
+        {
+            return new(AdminOutcome.SealedAbove);
+        }
+
+        if (version >= MaxPutBackVersion)
+        {
+            return new(AdminOutcome.VersionTooHigh);
+        }
+
+        var put = admin.UseAdminKey(adminKey => seal(newest.Model, adminKey, version + 1));
+        return Write(() => replace(put, version), version, new(AdminOutcome.Done, Version: version + 1));
+    }
+
+    /// <summary>The write back of the first step of <see cref="PutBack{T}"/>: <see cref="AdminOutcome.Done"/> when it is written, else why not.</summary>
+    private static AdminResult WriteBack(Team team, OutsideChange change)
+    {
+        WriteResult written;
+        try
+        {
+            written = team.WriteBack(change);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A share that cannot be reached before a load has said so (core.md, "Calling the layer").
+            return new(AdminOutcome.NotWritten);
+        }
+
+        return written.Outcome switch
+        {
+            WriteOutcome.Written => new(AdminOutcome.Done),
+            WriteOutcome.Behind => new(AdminOutcome.Behind),
+            WriteOutcome.Busy => new(AdminOutcome.Busy),
+            WriteOutcome.Offline => new(AdminOutcome.Offline),
+
+            // The change is no longer as the copy listed it, its last good bytes have gone, or a file is at the name of a gone
+            // one: the team has not followed the share yet.
+            WriteOutcome.NotListed or WriteOutcome.Missing or WriteOutcome.Exists => new(AdminOutcome.Changed),
+            _ => new(AdminOutcome.NotWritten),
+        };
     }
 
     /// <summary>The user file of <paramref name="account"/> that fits its model, and its version; else why the action cannot change it.</summary>
@@ -399,6 +583,33 @@ public enum AdminOutcome
     /// </summary>
     LevelsNotSealed,
 
+    /// <summary>
+    /// A put back of a file of which neither the share nor the local copy has a version that the admin key sealed (M4.16c), or
+    /// of a template that neither has: there is nothing to put back.
+    /// </summary>
+    NoSealedVersion,
+
+    /// <summary>
+    /// A put back whose write back met a version in the history of the share after the one that it writes back
+    /// (<see cref="WriteOutcome.Behind"/>, M4.16c): other Kilers wrote versions that the local copy did not see, which it
+    /// would hide. An admin whose copy saw them puts it back.
+    /// </summary>
+    Behind,
+
+    /// <summary>
+    /// A put back over a file on the share whose version is below the sealed version, without a change outside Kiler that the
+    /// copy lists (M4.16c), as after it forgot one: a write makes only the version after the one on the share, which would
+    /// stay below the sealed version that the copies keep. Someone copies the sealed version back by hand.
+    /// </summary>
+    SealedAbove,
+
+    /// <summary>
+    /// A put back over a file on the share whose version leaves no version up to <see cref="AdminActions.MaxPutBackVersion"/>
+    /// to seal (M4.16c): someone set it, and a sealed version at the end of the range would stay the newest for good. Someone
+    /// copies the sealed version back by hand.
+    /// </summary>
+    VersionTooHigh,
+
     /// <summary>The file has changed on the share, and the team has not followed it yet: the page reads it again.</summary>
     Changed,
 
@@ -419,7 +630,9 @@ public enum AdminOutcome
 /// The temporary password that the action made, for its answer only, once (kiler-crypto, "Passwords"); null when it gave none.
 /// </param>
 /// <param name="Levels"><c>levels.json</c> as the rename of a level left it; null for the other actions and for a refusal.</param>
-public sealed record AdminResult(AdminOutcome Outcome, string? Invalid = null, UserFile? User = null, string? TemporaryPassword = null, LevelsFile? Levels = null)
+/// <param name="Version">The version of the sealed file on the share after a put back (M4.16c); null for the other actions and for a refusal.</param>
+public sealed record AdminResult(
+    AdminOutcome Outcome, string? Invalid = null, UserFile? User = null, string? TemporaryPassword = null, LevelsFile? Levels = null, int? Version = null)
 {
     /// <summary>The name of the type: a record prints its properties, and this one holds a password (SKILL.md, "Style").</summary>
     public override string ToString() => nameof(AdminResult);

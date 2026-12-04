@@ -105,6 +105,10 @@ public sealed class TemplateFile : ISealedFile
     /// <summary>The content of the document, without <c>id</c> and <c>version</c>, which the layer adds, and with its <c>stamp</c>.</summary>
     public JsonObject ToContent() => Content(Stamp);
 
+    /// <summary>The file as a Kiler reads its <see cref="ToContent"/> at <paramref name="version"/>, as <see cref="LevelsFile.AsRead"/>: what the team takes after its write (M4.16c).</summary>
+    internal TemplateFile AsRead(int version) =>
+        new(Id, Name, Icon, Fields, FileSeal.Read(SealPurpose.Template, Key, version, Content(stamp: null), Stamp));
+
     internal static bool TryRead(DocumentKey key, int version, JsonObject content, [NotNullWhen(true)] out TemplateFile? template, [NotNullWhen(false)] out string? invalid)
     {
         if (key.Account is not null || key.Folder != DataFolder.Templates)

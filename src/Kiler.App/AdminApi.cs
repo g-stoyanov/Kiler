@@ -55,6 +55,9 @@ internal sealed record ShownRights(bool? CanEdit, bool? IsAdmin);
 /// <param name="Name">The new name of the level.</param>
 internal sealed record RenameRequest(string? Name);
 
+/// <param name="Version">The version of the sealed file on the share after a put back (M4.16c).</param>
+internal sealed record PutBackResponse(int Version);
+
 /// <param name="User">The user file as the action left it.</param>
 /// <param name="TemporaryPassword">
 /// The temporary password that the action made, which only this answer gives (kiler-crypto, "Passwords"); null when the action
@@ -69,7 +72,8 @@ internal sealed record AdminUserResponse(AdminUser User, string? TemporaryPasswo
 /// <summary>
 /// <c>/api/admin</c> (M4.6, step 7 of M4): the list of users with the marks and the warning, a new user, a new temporary
 /// password with the level that the admin gives (a change of level, or a forgotten password), the editor and admin rights
-/// (<see cref="AdminActions"/>, each sealed by the admin key of the session, M4.14), and the levels with the rename of a level.
+/// (<see cref="AdminActions"/>, each sealed by the admin key of the session, M4.14), the levels with the rename of a level, and
+/// the put back of the sealed version of <c>levels.json</c>, <c>settings.json</c> or a template (M4.16c, docs/api.md).
 /// Each needs an admin (<see cref="Need.Admin"/>). An action that gives keys answers with the temporary password, once. A
 /// value that does not fit, the admin's own account and an admin's level below the top level are 400; a <c>levels.json</c>
 /// with other checks than the sign-in is 403, and the page asks for a new sign-in; a session without the admin key is 403
@@ -98,6 +102,11 @@ internal static class AdminApi
         endpoints.MapGet("/api/admin/levels", (HttpContext context) => Levels(context, data)).Needs(Need.Admin);
         endpoints.MapPut("/api/admin/levels/{level}", (HttpContext context, int level, RenameRequest request) => Rename(context, data, level, request))
             .Needs(Need.Admin);
+        endpoints.MapPost("/api/admin/levels/put-back", (HttpContext context) => PutBack(context, data, AdminActions.PutBackLevels)).Needs(Need.Admin);
+        endpoints.MapPost("/api/admin/settings/put-back", (HttpContext context) => PutBack(context, data, AdminActions.PutBackSettings)).Needs(Need.Admin);
+        endpoints.MapPost("/api/admin/templates/{id}/put-back", (HttpContext context, string id) =>
+            PutBack(context, data, (admin, team) => AdminActions.PutBackTemplate(admin, team, id)))
+            .Needs(Need.Admin);
     }
 
     /// <summary>What the page says when an admin action was refused, but for a value that does not fit, whose reason is its own.</summary>
@@ -114,6 +123,14 @@ internal static class AdminApi
             "The user file is not sealed by an admin, so its rights are not changed. Give the user a new temporary password first: it seals the file as a reader, whose rights can then be set.",
         AdminOutcome.LevelsNotSealed =>
             "levels.json in the shared folder is not the version that an admin sealed last, so a rename would build on a change that someone made in it. Put back its sealed version first.",
+        AdminOutcome.NoSealedVersion =>
+            "Neither the shared folder nor this Kiler has a version of the file that an admin sealed, so there is nothing to put back.",
+        AdminOutcome.Behind =>
+            "The shared folder has versions of the file that this Kiler has not seen, so its sealed version is not put back over them. An admin whose Kiler has seen them can put it back.",
+        AdminOutcome.SealedAbove =>
+            "The file in the shared folder is at a version below the one that an admin sealed last, which a write cannot pass. Copy the sealed version back from the history in the shared folder by hand.",
+        AdminOutcome.VersionTooHigh =>
+            "The file in the shared folder is at a version far above any that Kiler writes, which someone set. Copy the sealed version back from the history in the shared folder by hand.",
         AdminOutcome.Changed => "The file has changed meanwhile. Read it again and try once more.",
         AdminOutcome.Busy => "The file is being written now. Try again in a moment.",
         AdminOutcome.Offline => "The shared folder cannot be reached. The change can be made once it is back.",
@@ -170,6 +187,21 @@ internal static class AdminApi
 
         // A rename gives the levels when it is done.
         return Answer(result, () => LevelsResponse.Of(result.Levels!));
+    }
+
+    private static Results<Ok<PutBackResponse>, BadRequest<ErrorResponse>, Conflict<ErrorResponse>, JsonHttpResult<ErrorResponse>> PutBack(
+        HttpContext context, KilerData data, Func<Session, Team, AdminResult> putBack)
+    {
+        var admin = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("A put back has no session.");
+        if (data.Team is not { } team)
+        {
+            return TypedResults.Conflict(new ErrorResponse(SessionApi.NoData));
+        }
+
+        var result = putBack(admin, team);
+
+        // A put back gives the version of the sealed file on the share when it is done.
+        return Answer(result, () => new PutBackResponse(result.Version!.Value));
     }
 
     private static Results<Ok<T>, BadRequest<ErrorResponse>, Conflict<ErrorResponse>, JsonHttpResult<ErrorResponse>> Answer<T>(AdminResult result, Func<T> done) =>
