@@ -384,6 +384,7 @@ public sealed class AdminApiTests : IDisposable
     private static IEnumerable<(HttpMethod Method, string Path, JsonObject? Body)> Endpoints() =>
     [
         (HttpMethod.Get, "/api/admin/users", null),
+        (HttpMethod.Get, "/api/admin/alerts", null),
         (HttpMethod.Post, "/api/admin/users", new JsonObject { ["account"] = "demo.new", ["displayName"] = "Demo New", ["level"] = 1, ["canEdit"] = false }),
         (HttpMethod.Put, $"/api/admin/users/{MadeUpKiler.User}/level", new JsonObject { ["level"] = 2 }),
         (HttpMethod.Put, $"/api/admin/users/{MadeUpKiler.User}/rights", Rights(true, true, shownCanEdit: false, shownIsAdmin: false)),

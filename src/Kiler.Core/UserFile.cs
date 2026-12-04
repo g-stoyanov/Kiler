@@ -22,6 +22,14 @@ public sealed class UserFile
     public const int MaxDisplayNameLength = 100;
 
     /// <summary>
+    /// The last public key that <see cref="IsSealedBy"/> checked, and its answer (the M4.18a security review): the users list,
+    /// the marks and the alerts of an admin check every user file at each request, and anyone who can write the share can
+    /// plant thousands of them, each with a stamp that reaches the verify. A file that does not change keeps its model across
+    /// the <see cref="TeamFiles"/>, and its values and stamp never change, so the answer for a key does not either.
+    /// </summary>
+    private volatile SealCheck? _checked;
+
+    /// <summary>
     /// A user file of <paramref name="account"/>, which must pass <see cref="StorageName"/>, with <paramref name="keys"/> of
     /// the levels 1 to 9 locked with the user's password (<see cref="LevelKeys"/>), not sealed (<see cref="Sealed"/>).
     /// </summary>
@@ -87,7 +95,19 @@ public sealed class UserFile
     public bool IsSealedBy(string publicKey)
     {
         ArgumentNullException.ThrowIfNull(publicKey);
-        return Stamp is { } stamp && AdminSeal.Verify(publicKey, SealPurpose.UserFile, SealText(), stamp);
+        if (Stamp is not { } stamp)
+        {
+            return false;
+        }
+
+        if (_checked is { } last && string.Equals(last.PublicKey, publicKey, StringComparison.Ordinal))
+        {
+            return last.Sealed;
+        }
+
+        var sealedBy = AdminSeal.Verify(publicKey, SealPurpose.UserFile, SealText(), stamp);
+        _checked = new SealCheck(publicKey, sealedBy);
+        return sealedBy;
     }
 
     /// <summary>The file with the seal of its rights by <paramref name="adminKey"/> as its <c>stamp</c>.</summary>
@@ -208,4 +228,6 @@ public sealed class UserFile
     }
 
     private byte[] SealText() => FileSeal.TextOf(Account, DisplayName, Level, CanEdit, IsAdmin);
+
+    private sealed record SealCheck(string PublicKey, bool Sealed);
 }

@@ -19,8 +19,18 @@ namespace Kiler.App;
 /// new temporary password of a sealed admin, as an action makes any other file a reader; false for a file that does not fit.
 /// </param>
 /// <param name="Invalid">Why the file does not fit or is damaged; null when it fits.</param>
+/// <param name="Marks">The marks of the file (M4.18a, docs/api.md, "Mark"), as the alerts give them; empty without any.</param>
 internal sealed record AdminUser(
-    string Account, string? DisplayName, int? Level, bool CanEdit, bool IsAdmin, bool MustChangePassword, bool KeysMatchLevel, bool Sealed, string? Invalid);
+    string Account,
+    string? DisplayName,
+    int? Level,
+    bool CanEdit,
+    bool IsAdmin,
+    bool MustChangePassword,
+    bool KeysMatchLevel,
+    bool Sealed,
+    string? Invalid,
+    IReadOnlyList<MarkResponse> Marks);
 
 /// <param name="Users">The user files of the team, in the order of the accounts.</param>
 /// <param name="FewAdmins">
@@ -85,17 +95,17 @@ internal static class AdminApi
     /// <summary>The reason of a change of the rights without the rights that the list showed.</summary>
     public const string ShownMissing = "shown is missing, or has no canEdit or isAdmin.";
 
-    public static void Map(IEndpointRouteBuilder endpoints, KilerData data)
+    public static void Map(IEndpointRouteBuilder endpoints, KilerData data, IOwnerAccounts owners)
     {
-        endpoints.MapGet("/api/admin/users", (HttpContext context) => Users(context, data)).Needs(Need.Admin);
+        endpoints.MapGet("/api/admin/users", (HttpContext context) => Users(context, data, owners)).Needs(Need.Admin);
         endpoints.MapPost("/api/admin/users", (HttpContext context, NewUserRequest request) =>
-            Act(context, data, (admin, team) => AdminActions.NewUser(admin, team, request.Account, request.DisplayName, request.Level, request.CanEdit)))
+            Act(context, data, owners, (admin, team) => AdminActions.NewUser(admin, team, request.Account, request.DisplayName, request.Level, request.CanEdit)))
             .Needs(Need.Admin);
         endpoints.MapPut("/api/admin/users/{account}/level", (HttpContext context, string account, LevelRequest request) =>
-            Act(context, data, (admin, team) => AdminActions.ChangeLevel(admin, team, account, request.Level)))
+            Act(context, data, owners, (admin, team) => AdminActions.ChangeLevel(admin, team, account, request.Level)))
             .Needs(Need.Admin);
         endpoints.MapPut("/api/admin/users/{account}/rights", (HttpContext context, string account, RightsRequest request) =>
-            Act(context, data, (admin, team) => request.Shown is { CanEdit: { } shownCanEdit, IsAdmin: { } shownIsAdmin }
+            Act(context, data, owners, (admin, team) => request.Shown is { CanEdit: { } shownCanEdit, IsAdmin: { } shownIsAdmin }
                 ? AdminActions.SetRights(admin, team, account, request.CanEdit, request.IsAdmin, shownCanEdit, shownIsAdmin)
                 : new AdminResult(AdminOutcome.Invalid, ShownMissing)))
             .Needs(Need.Admin);
@@ -137,7 +147,7 @@ internal static class AdminApi
         _ => "The file could not be written to the shared folder. Try again in a moment.",
     };
 
-    private static Results<Ok<AdminUsersResponse>, Conflict<ErrorResponse>> Users(HttpContext context, KilerData data)
+    private static Results<Ok<AdminUsersResponse>, Conflict<ErrorResponse>> Users(HttpContext context, KilerData data, IOwnerAccounts owners)
     {
         // Need.Admin lets no request through without a session.
         var admin = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("The list of users has no session.");
@@ -146,9 +156,10 @@ internal static class AdminApi
             return TypedResults.Conflict(new ErrorResponse(SessionApi.NoData));
         }
 
+        var marks = AlertsApi.MarksOf(admin, files, data, owners);
         var users = files.Users.Select(pair => pair.Value.IsValid
-            ? Describe(pair.Value.Model, admin)
-            : new AdminUser(pair.Key, null, null, false, false, false, false, false, pair.Value.Invalid)).ToList();
+            ? Describe(pair.Value.Model, admin, marks)
+            : new AdminUser(pair.Key, null, null, false, false, false, false, false, pair.Value.Invalid, MarkResponse.Of(marks.OfUser(pair.Key)))).ToList();
         return TypedResults.Ok(new AdminUsersResponse(users, AdminActions.FewAdmins(files, admin.AdminPublicKey)));
     }
 
@@ -159,7 +170,7 @@ internal static class AdminApi
             : TypedResults.Conflict(new ErrorResponse(SessionApi.NoData));
 
     private static Results<Ok<AdminUserResponse>, BadRequest<ErrorResponse>, Conflict<ErrorResponse>, JsonHttpResult<ErrorResponse>> Act(
-        HttpContext context, KilerData data, Func<Session, Team, AdminResult> action)
+        HttpContext context, KilerData data, IOwnerAccounts owners, Func<Session, Team, AdminResult> action)
     {
         // Need.Admin lets no request through without a session.
         var admin = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("An admin action has no session.");
@@ -170,8 +181,8 @@ internal static class AdminApi
 
         var result = action(admin, team);
 
-        // An action on a user gives the user file when it is done.
-        return Answer(result, () => new AdminUserResponse(Describe(result.User!, admin), result.TemporaryPassword));
+        // An action on a user gives the user file when it is done, with its marks as the team has it now.
+        return Answer(result, () => new AdminUserResponse(Describe(result.User!, admin, AlertsApi.MarksOf(admin, team.Files, data, owners)), result.TemporaryPassword));
     }
 
     private static Results<Ok<LevelsResponse>, BadRequest<ErrorResponse>, Conflict<ErrorResponse>, JsonHttpResult<ErrorResponse>> Rename(
@@ -215,8 +226,8 @@ internal static class AdminApi
             _ => TypedResults.Conflict(new ErrorResponse(Message(result.Outcome))),
         };
 
-    /// <summary>The user file as the list shows it to <paramref name="admin"/>, whose public key verifies its seal.</summary>
-    private static AdminUser Describe(UserFile user, Session admin) =>
+    /// <summary>The user file as the list shows it to <paramref name="admin"/>, whose public key verifies its seal, with its marks.</summary>
+    private static AdminUser Describe(UserFile user, Session admin, Marks marks) =>
         new(
             user.Account,
             user.DisplayName,
@@ -226,5 +237,6 @@ internal static class AdminApi
             user.MustChangePassword,
             AdminActions.KeysMatchLevel(user),
             admin.AdminPublicKey is { } publicKey && user.IsSealedBy(publicKey),
-            null);
+            null,
+            MarkResponse.Of(marks.OfUser(user.Account)));
 }

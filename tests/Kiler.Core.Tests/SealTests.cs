@@ -39,6 +39,10 @@ public sealed class SealTests : IDisposable
         Assert.Equal(user.Stamp, read.Stamp);
         Assert.True(read.IsSealedBy(_admin.PublicKey));
         Assert.False(read.IsSealedBy(_other.PublicKey));
+
+        // The answer is kept for the last key that asked (the M4.18a security review), never given to another key.
+        Assert.True(read.IsSealedBy(_admin.PublicKey));
+        Assert.False(read.IsSealedBy(_other.PublicKey));
         Assert.Null(User().Stamp);
         Assert.False(User().IsSealedBy(_admin.PublicKey));
     }

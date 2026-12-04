@@ -93,7 +93,8 @@ internal static class KilerHost
         WizardApi.Map(app, data, account);
         SessionApi.Map(app, sessions, data, account);
         PasswordApi.Map(app, sessions, data, account);
-        AdminApi.Map(app, data);
+        AdminApi.Map(app, data, owners);
+        AlertsApi.Map(app, data, owners);
         AuditApi.Map(app, data);
         TemplatesApi.Map(app, data);
         RecordsApi.Map(app, data, time);

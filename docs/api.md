@@ -197,6 +197,24 @@ The 409 of a write over an older version:
 - A delete and a restore of an old version over an older version get the same answer.
 - A write to a record that has gone meanwhile is 404, not a conflict.
 
+### Mark
+
+A reason why an admin should look at a file (M4.18a, `tasks/M4.md`, "The marks"), given to an admin session only:
+
+```json
+{ "reason": "ownerNotAllowed", "owner": "demo.user", "outside": null, "lastGood": null, "invalid": null }
+```
+
+- `reason`:
+  - `invalid`: the file on the shared folder is damaged or does not fit its model, and `invalid` says why (a JSON field or the damage, never a value of the file), as the users list says it. Its seal cannot be checked, so it is not also `notSealed`.
+  - `notSealed`: the file fits, but the admin key did not seal it: the rights of a user file, or the whole of a `levels.json`, `settings.json` or template, were written by someone else. A write back of an admin keeps the mark when the bytes written back were not sealed (M4.16c).
+  - `olderSealed`: a `levels.json`, `settings.json` or template whose seal verifies, while the local copy keeps a newer sealed version, which Kiler takes: an older sealed version copied back from `history\` (M4.16).
+  - `ownerNotAllowed`: the owner of the file, `owner`, is not an admin now, one whose user file the admin key sealed with `isAdmin`; for a user file, not its user either. Kiler cannot tell when a right was taken, so the page says that the owner is not an admin now (decided by the user in M4.18).
+  - `ownerUnknown`: the owner of the file cannot be read, or is not a user's account (a group, a system account, a computer, a deleted account; M4.17).
+  - `changedOutside`: the local copy reports the file changed outside Kiler (`DataCopy.ToRestore`), and keeps its last good bytes, at the version `lastGood`, for a restore: `outside` is `gone` (deleted otherwise than to the trash), `damaged`, `editedInPlace` or `outOfOrder` (a version that is not after the last good one, such as a file copied back by hand). A file gone is reported some 30 s after it went.
+- `owner`, `outside`, `lastGood` and `invalid` are `null` where they do not apply.
+- The marks by the owner come only from a Kiler that knows the owners: a start with `--account` has none, as the demo and the tests run every user under one Windows account; the marks by the seal and the changes outside Kiler stay. A file that this Kiler wrote has none until the next load reads its owner back, within about 10 s; one that it wrote back (the put back), until Kiler reads its files again or the file changes, as its owner is the admin, who is not marked for it anyway. A file whose owner is an admin now is not marked for its author: a write back of an admin has the admin as its owner.
+
 ## Levels of a field
 
 These rules are for M5.4 and M5.8; the page follows them in its form.
@@ -227,6 +245,8 @@ These rules are for M5.4 and M5.8; the page follows them in its form.
 | `GET /api/records/{id}/history` | `Reader` | the versions of a record | M5.11 |
 | `POST /api/records/{id}/history/{version}/restore` | `Editor` | a restore of an old version | M5.11 |
 | `GET /api/admin/audit?from=<UTC>&to=<UTC>` | `Admin` | the views of the secrets of the top level | M6.18 |
+| `GET /api/admin/alerts` | `Admin` | the files with marks | M4.18a |
+| `GET /api/admin/users` | `Admin` | the user files, with the marks of each | M4.6, M4.18a |
 | `GET /api/admin/stashes` | `Admin` | the live stashes with the records of each | M6.22 |
 | `PUT /api/admin/stashes/{id}` | `Admin` | a rename of a stash | M6.22 |
 | `POST /api/admin/stashes/{id}/merge` | `Admin` | a merge of a stash into another | M6.22 |
@@ -507,6 +527,33 @@ Deletes a stash that no shared record has, over the version that the admin read:
 - 400: no `version`, with `field` `null`. A `version` that is not a whole number is the 400 of ASP.NET Core, without a body, as for the delete of a record.
 - 404: as for a rename.
 - 409: a shared record has it: "2 records are in this stash, so it cannot be deleted. Merge it into another stash instead." ("A record is in this stash, …" for one); and the 409s of a rename, without the name.
+
+### `GET /api/admin/alerts`
+
+The files that an admin should look at, each with its marks ("Mark"; M4.18a, the screen "Alerts" is M4.19):
+
+```json
+{
+  "alerts": [
+    { "file": "levels", "id": null, "inTrash": false, "name": null, "sealed": { "version": 4, "onShare": false },
+      "marks": [{ "reason": "changedOutside", "owner": null, "outside": "editedInPlace", "lastGood": 4, "invalid": null }] },
+    { "file": "user", "id": "demo.user", "inTrash": false, "name": "Demo User", "sealed": null,
+      "marks": [{ "reason": "notSealed", "owner": null, "outside": null, "lastGood": null, "invalid": null }] }
+  ],
+  "count": 2
+}
+```
+
+- `file`: `levels`, `settings`, `user`, `template`, `stash` or `record`. `id`: the account of a user, the id of a template, a stash or a record, `null` for `levels` and `settings`. `inTrash`: whether it is the file in the trash. In this order of `file`, each kind by `id`, a file before its copy in the trash.
+- `name`: the display name of a user, the name of a template, a stash or a record as the admin reads it, else `null` (a file that does not fit or is gone).
+- `sealed`, for `levels`, `settings` and `template` only, else `null`: the newest version that the admin key sealed, on the shared folder or in the local copy, which Kiler takes ("A seal that fails" in `tasks/M4.md`), and whether it is the file on the shared folder; `null` also when there is none, so Kiler takes the file as it is: no sign-in for `levels.json`, 30 minutes of the automatic lock for `settings.json`, and a template whose records are read but which no new record or edit takes. While `onShare` is `false`, Kiler runs from the version that its local copy keeps, and the put back writes it to the shared folder ("`POST /api/admin/levels/put-back`" below).
+- A file is here when it has a mark, or when Kiler takes a sealed version that is not on the shared folder (`onShare` `false`), as a `levels.json` gone from the shared folder before the copy has reported it. `count` is the number of the files.
+- Only the documents of the data folder and its trash; those of the private folders come with item 4. A record and a stash have only `changedOutside` here until M4.18b adds their marks by the owner.
+- Offline the alerts come from the local copy, as every read.
+
+### `GET /api/admin/users`
+
+The user files as the users screen lists them (M4.6, `host.md`), each with `marks`, the marks of its file as `GET /api/admin/alerts` gives them ("Mark"), `[]` without any (M4.18a). A user file gone from the shared folder is not in the list; the alerts have it.
 
 ### `POST /api/admin/levels/put-back`, `POST /api/admin/settings/put-back` and `POST /api/admin/templates/{id}/put-back`
 

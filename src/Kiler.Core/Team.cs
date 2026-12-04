@@ -638,16 +638,19 @@ public sealed class TeamFiles
 
 /// <summary>
 /// A document of the team as the local copy has it: its model and its version, or why it does not fit, as anyone can write
-/// the share. The reason names a JSON field or the damage, never a value from the share (core.md, "Models").
+/// the share. The reason names a JSON field or the damage, never a value from the share (core.md, "Models"). With them the
+/// owner of its file, for the marks of an admin (M4.18a).
 /// </summary>
 public sealed class TeamFile<T>
     where T : class
 {
-    private TeamFile(int? version, T? model, string? invalid)
+    private TeamFile(int? version, T? model, string? invalid, bool ownerRead = false, string? owner = null)
     {
         Version = version;
         Model = model;
         Invalid = invalid;
+        OwnerRead = ownerRead;
+        Owner = owner;
     }
 
     internal delegate bool TryRead(Document document, [NotNullWhen(true)] out T? model, [NotNullWhen(false)] out string? invalid);
@@ -665,20 +668,38 @@ public sealed class TeamFile<T>
     [MemberNotNullWhen(false, nameof(Invalid))]
     public bool IsValid => Model is not null;
 
+    /// <summary>
+    /// Whether the layer gave the owner of the file with it (<see cref="DocumentRead.Owner"/>, M4.18a): false for a file that
+    /// this Kiler wrote (<see cref="Written"/>), whose owner the next load reads back (core.md, "Calling the layer"), and for a
+    /// version that the copy keeps or the one on disk at a conflict, whose owner is not that of the file on the share.
+    /// </summary>
+    public bool OwnerRead { get; }
+
+    /// <summary>
+    /// The owner of the file as the layer read it, a SID string (<see cref="IFileOwner"/>) for <see cref="IOwnerAccounts"/>;
+    /// <c>null</c> when it could not be read, and while not <see cref="OwnerRead"/>. A write of this Kiler leaves the copy
+    /// without it until the next load, so a <see cref="Team.Reload"/> or a start in that time gives <c>null</c> too.
+    /// </summary>
+    public string? Owner { get; }
+
     /// <summary>A model that this Kiler wrote at <paramref name="version"/> (<see cref="Team.Replace(UserFile, int)"/>).</summary>
     internal static TeamFile<T> Written(int version, T model) => new(version, model, null);
 
+    /// <summary>The model of a file of the share as the layer read it, with its owner.</summary>
     internal static TeamFile<T> Of(DocumentRead read, TryRead tryRead)
     {
         if (read.IsDamaged)
         {
-            return new(null, null, Damaged(read.Damage.Value));
+            return new(null, null, Damaged(read.Damage.Value), ownerRead: true, read.Owner);
         }
 
-        return Of(read.Document, tryRead);
+        var document = read.Document;
+        return tryRead(document, out var model, out var invalid)
+            ? new(document.Version, model, null, ownerRead: true, read.Owner)
+            : new(document.Version, null, invalid, ownerRead: true, read.Owner);
     }
 
-    /// <summary>The model of a document that is not damaged, such as the one on disk at a conflict (M5.8).</summary>
+    /// <summary>The model of a document that is not damaged, such as the one on disk at a conflict (M5.8), without its owner.</summary>
     internal static TeamFile<T> Of(Document document, TryRead tryRead) =>
         tryRead(document, out var model, out var invalid)
             ? new(document.Version, model, null)

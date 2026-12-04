@@ -8,6 +8,7 @@ namespace Kiler.App;
 [JsonSerializable(typeof(AdminStashesResponse))]
 [JsonSerializable(typeof(AdminUserResponse))]
 [JsonSerializable(typeof(AdminUsersResponse))]
+[JsonSerializable(typeof(AlertsResponse))]
 [JsonSerializable(typeof(AuditResponse))]
 [JsonSerializable(typeof(ConflictResponse))]
 [JsonSerializable(typeof(DataResponse))]
