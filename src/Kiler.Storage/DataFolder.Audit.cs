@@ -183,7 +183,7 @@ public sealed partial class DataFolder
 
         for (var i = 0; i < accounts.Count; i++)
         {
-            var (lines, skipped) = files[i];
+            var (lines, owner, skipped) = files[i];
             if (skipped is { } reason)
             {
                 read.Skip(shown, accounts[i] + AuditExtension, reason);
@@ -191,7 +191,7 @@ public sealed partial class DataFolder
 
             if (lines is not null)
             {
-                read.Files.Add(new AuditFile(day, accounts[i], lines));
+                read.Files.Add(new AuditFile(day, accounts[i], owner, lines));
             }
         }
     }
@@ -199,42 +199,45 @@ public sealed partial class DataFolder
     /// <summary>
     /// Reads a file of the audit, opened as itself, once the read may open one more: at most <see cref="MaxAuditFile"/> bytes,
     /// taken from the budget of the read before they are read, and the whole lines within them, each of which takes
-    /// <see cref="AuditLineCost"/> more. Gives the lines, or <c>null</c> when nothing was read, and why it is reported:
+    /// <see cref="AuditLineCost"/> more. Gives the lines, or <c>null</c> when nothing was read; the owner, read through the
+    /// handle that reads them (M4.17, as for a document, M2.6), <c>null</c> when it cannot be read; and why it is reported:
     /// <see cref="SkipReason.OverBudget"/> with the lines of a file over the cap, or without lines when the read may open no
     /// more files or its budget has no room; <see cref="SkipReason.Unreadable"/> for a file that cannot be opened or read. A
     /// file that has gone since the listing gives nothing.
     /// </summary>
-    private (List<ReadOnlyMemory<byte>>? Lines, SkipReason? Skipped) ReadAuditFile(string path, AuditReading read)
+    private (List<ReadOnlyMemory<byte>>? Lines, string? Owner, SkipReason? Skipped) ReadAuditFile(string path, AuditReading read)
     {
         if (!read.TryOpen())
         {
-            return (null, SkipReason.OverBudget);
+            return (null, null, SkipReason.OverBudget);
         }
 
         byte[] buffer;
         int length;
         bool over;
+        string? owner;
         try
         {
             using var stream = Files.OpenRead(path);
             if (stream is null)
             {
-                return (null, null);
+                return (null, null, null);
             }
 
             var size = Math.Min(stream.Length, MaxAuditFile);
             over = stream.Length > MaxAuditFile;
             if (!read.TryTake(size))
             {
-                return (null, SkipReason.OverBudget);
+                return (null, null, SkipReason.OverBudget);
             }
 
+            owner = Files.Owner(stream);
             buffer = new byte[size];
             length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (null, SkipReason.Unreadable);
+            return (null, null, SkipReason.Unreadable);
         }
 
         // The bytes after the last line end are a line that is being written, or one that the cap cut.
@@ -242,7 +245,7 @@ public sealed partial class DataFolder
         var count = rest.Span.Count((byte)'\n');
         if (!read.TryTake((long)count * AuditLineCost))
         {
-            return (null, SkipReason.OverBudget);
+            return (null, null, SkipReason.OverBudget);
         }
 
         var lines = new List<ReadOnlyMemory<byte>>(count);
@@ -253,7 +256,7 @@ public sealed partial class DataFolder
             rest = rest[(end + 1)..];
         }
 
-        return (lines, over ? SkipReason.OverBudget : null);
+        return (lines, owner, over ? SkipReason.OverBudget : null);
     }
 
     /// <summary>
@@ -379,7 +382,9 @@ public sealed class AuditRead
 }
 
 /// <summary>
-/// A file of the audit that a read took: its day, its account from its name, and its whole lines without their <c>\n</c>, as
-/// they are. A line can say anything, as anyone who writes the share can write it.
+/// A file of the audit that a read took: its day, its account from its name, its owner as a SID string, read through the
+/// handle that read its lines (M4.17, <see cref="IFileOwner"/>), <c>null</c> when it cannot be read, and its whole lines without
+/// their <c>\n</c>, as they are. A line can say anything, as anyone who writes the share can write it; the owner is the
+/// account that made the file, as the shared folder keeps it (design 7.8).
 /// </summary>
-public sealed record AuditFile(DateOnly Day, string Account, IReadOnlyList<ReadOnlyMemory<byte>> Lines);
+public sealed record AuditFile(DateOnly Day, string Account, string? Owner, IReadOnlyList<ReadOnlyMemory<byte>> Lines);

@@ -30,13 +30,23 @@ internal static class KilerHost
     /// (M5.9); by default the system's. The API tests of the automatic lock give a fake one, and keep a page open, as the
     /// heartbeat runs on it too.
     /// </param>
+    /// <param name="owners">
+    /// The accounts of the owners of the files (M4.17); by default through Windows, and none with <c>--account</c>
+    /// (<see cref="WindowsOwners.For"/>). The API tests of the marks give a fake.
+    /// </param>
     public static WebApplication Build(
-        StartOptions options, IFileProvider? uiFiles = null, KilerData? data = null, ICurrentAccount? account = null, TimeProvider? time = null)
+        StartOptions options,
+        IFileProvider? uiFiles = null,
+        KilerData? data = null,
+        ICurrentAccount? account = null,
+        TimeProvider? time = null,
+        IOwnerAccounts? owners = null)
     {
         // Always in DI, so every endpoint finds the state of the data (M4.2).
         data ??= KilerData.WithoutFolder();
         account ??= new WindowsAccount(options.Account);
         time ??= TimeProvider.System;
+        owners ??= WindowsOwners.For(options.Account, time);
         // The empty builder reads no config files and no environment variables, so nothing
         // outside the command line can change the address, and nothing watches the exe folder.
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
@@ -52,6 +62,7 @@ internal static class KilerHost
         builder.Services.AddSingleton(services => new Heartbeat(services.GetRequiredService<IHostApplicationLifetime>(), times, time));
         builder.Services.AddSingleton(data);
         builder.Services.AddSingleton(account);
+        builder.Services.AddSingleton(owners);
         // The data makes it, as its records follow it (M5.6).
         var sessions = data.Sessions;
         builder.Services.AddSingleton(sessions);

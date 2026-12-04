@@ -239,6 +239,55 @@ public sealed class AuditTests : IDisposable
         Assert.Equal(0, read.MoreSkipped);
     }
 
+    /// <summary>
+    /// Each file that is read has its owner, or none when it cannot be read (M4.17), as a document has (M2.6): the marks of an
+    /// admin compare it with the account of its name (M4.18).
+    /// </summary>
+    [Fact]
+    public void TheRead_GivesTheOwnerOfEachFile_OrNoneWhenItCannotBeRead()
+    {
+        Append(Day, Me, "a1");
+        Append(Day, Other, "b1");
+        Append(Day, "demo.unknown", "c1");
+        _files.Owners.Set(PathOf(Day, Other), TestOwners.Other);
+        _files.Owners.Set(PathOf(Day, "demo.unknown"), null);
+
+        var read = _copy.ReadAudit(Day, Day);
+
+        Assert.Equal(["2026-10-31 demo.admin: a1", "2026-10-31 demo.unknown: c1", "2026-10-31 demo.user: b1"], Shown(read));
+        Assert.Equal([TestOwners.Me, null, TestOwners.Other], read.Files.Select(file => file.Owner).ToArray());
+    }
+
+    /// <summary>
+    /// The owner is read through the handle that reads the lines (M4.17), never by the name: another file put at the name
+    /// before the owner is asked, or before the name would be opened again, gives neither its lines nor its owner.
+    /// </summary>
+    [Fact]
+    public void TheRead_GivesTheOwnerOfTheFileItRead_NotOfAnotherFilePutAtItsNameSince()
+    {
+        Append(Day, Me, "mine");
+        var path = PathOf(Day, Me);
+        var opened = 0;
+        var swapped = false;
+        _files.Before = (step, at) =>
+        {
+            var again = step == nameof(IFileSystem.OpenRead) && at == path && ++opened > 1;
+            if (!swapped && (again || (step == nameof(IFileSystem.Owner) && at.Length == 0)))
+            {
+                swapped = true;
+                File.Move(path, Path.Combine(_test.Root, "away.jsonl"));
+                File.WriteAllText(path, "theirs\n");
+                _files.Owners.Set(path, TestOwners.Other);
+            }
+        };
+
+        var read = _copy.ReadAudit(Day, Day);
+
+        Assert.True(swapped);
+        Assert.Equal(["2026-10-31 demo.admin: mine"], Shown(read));
+        Assert.Equal(TestOwners.Me, Assert.Single(read.Files).Owner);
+    }
+
     [Fact]
     public void TheRead_OfDaysWithoutAFolder_OrWithoutTheAuditFolder_GivesNothing()
     {

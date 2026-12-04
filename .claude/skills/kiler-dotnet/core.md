@@ -6,6 +6,7 @@ Part of the `kiler-dotnet` skill. Read it with [SKILL.md](SKILL.md) when a task 
 
 - Kiler.Core connects Kiler.Crypto and Kiler.Storage: the models of the documents (M4: levels, settings, users; M5: templates, records, stashes), the session and the permissions. It has no Windows code: the current account, DPAPI and Explorer are interfaces here, implemented in Kiler.App (SKILL.md, "Windows parts"), and the tests use fakes.
 - The tests are written in the same task, after the code; TDD is for Kiler.Crypto and Kiler.Storage. The API tests of the endpoints are in Kiler.App.Tests (host.md).
+- The account of the owner of a file (M4.17, the decision "The owner of a file" in `docs/tasks/M4.md`) is `IOwnerAccounts`: `AccountOf(owner)` takes the SID string of the layer (`DocumentRead.Owner`, `DocumentVersion.Owner`, `AuditFile.Owner`, the owner of a `DataCopy` entry) and gives an account, or `null`, "owner unknown", never equal to an account; `Known` is false with `--account`, which then has no marks by the owner, only those by the seal, so a mark by the owner looks at `Known` first and never takes every `null` of such a start for "owner unknown". Kiler.App implements it in `WindowsOwners` (`LookupAccountSidW`, only a user's SID, `SidTypeUser`; an account kept for the run, an owner unknown for `WindowsOwners.RetryAfter`, 10 minutes; at most `MaxKept` owners), in DI from `KilerHost.Build` (`owners`, host.md, "Data"). A lookup that cannot reach the domain controller can take seconds, at most once per owner in those 10 minutes.
 
 ## Models
 
