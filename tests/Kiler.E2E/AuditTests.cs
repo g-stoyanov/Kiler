@@ -61,7 +61,7 @@ public class AuditTests(KilerBrowser browser)
     [Fact(Skip = KilerBrowser.NoExe, SkipUnless = nameof(KilerBrowser.HasExe), SkipType = typeof(KilerBrowser))]
     public async Task AReaderHasNoAuditLink_AndTheAddressTakesThemToTheMainView()
     {
-        var reader = DemoKiler.Users.Single(user => !user.CanEdit);
+        var reader = DemoKiler.Reader;
         using var exe = Demo.NewExe();
         using var run = Demo.Start(exe, reader);
         await using var page = await Demo.OpenSignedInAsync(browser, run, reader);

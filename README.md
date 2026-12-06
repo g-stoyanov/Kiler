@@ -32,6 +32,7 @@ Every field has an access level. The fields of level 0 are open to anyone who ca
 - **History and trash.** Every change of a record is kept with who made it and when, and an old version can be restored. A deleted record goes to the trash, and back from there.
 - **Many users at once.** The changes of the others show up without a reload. When two users edit the same record, the later save stops and shows the two versions side by side, with the differences marked: keep yours, or take theirs.
 - **Users and stashes.** An admin adds users with a temporary password, which each changes at the first sign-in, gives each a level and the right to edit or to administer, renames the levels, and renames, merges and deletes stashes.
+- **The admin seal and the alerts.** The levels, the settings, the templates and the rights of each user carry the seal of an admin, which every Kiler checks. A right that someone writes into their own file in the shared folder does not count, and an admin sees each file that someone changed outside Kiler on the Alerts screen, with the reasons, and puts back the version that an admin sealed last.
 - **Guest mode.** When it is turned on at the setup, the open fields can be read without signing in.
 - **Safe by default.** Kiler locks itself after some minutes without activity, stops when the last tab of it closes, and listens only on `127.0.0.1`.
 - **Light and dark theme**, or the one of the system.
@@ -49,6 +50,8 @@ flowchart LR
 - **The shared folder.** The data is JSON files in `data\` beside the exe, one per record, stash, template and user. A write is atomic (a temporary file, then a rename), and it goes through only over the version that the user read, so two users never overwrite each other. The old versions go to `history\` and the deleted records to `trash\`. Kiler keeps a copy of the data in the user's profile, so it opens quickly, follows the changes in the folder, and can still be read when the shared folder cannot be reached.
 - **Encryption by level.** Each access level above 0 has a random 256-bit key, and the fields of that level are encrypted with AES-256-GCM. A user's file holds the keys of their levels, locked with a key derived from their password (PBKDF2-SHA256, 600,000 iterations). The keys are unlocked only in memory, at sign-in, and dropped at the lock. The setup wizard also makes a recovery key, shown once, which locks all the level keys too.
 - **Who is who.** The Windows account picks the user, and the user's password unlocks their levels.
+- **The seal.** The setup wizard also makes an admin key (ECDSA P-256): every user's file holds its public half, and an admin's file its private half too, both locked with the user's password. An admin's Kiler signs the levels, the settings, the templates and each user's rights with it, and every Kiler checks the signature, so a file changed in the shared folder by hand gives no right. Kiler also reads the owner of each file in Windows, and shows an admin a file saved by someone who may not save it.
+- **Updates.** The shared folder holds `Kiler.exe` and a signed `version.json`; each copy takes a new version only when its signature verifies with the key built into the exe ([docs/release.md](docs/release.md)).
 
 ## Screenshots
 
@@ -59,6 +62,7 @@ flowchart LR
 | ![The history of a record](docs/screenshots/06-history.png)<br/>The history of a record changed by two users | ![A conflict: the two versions side by side](docs/screenshots/07-conflict.png)<br/>A conflict: the two versions side by side |
 | ![The trash](docs/screenshots/08-trash.png)<br/>The trash | ![The audit of a show and a copy of a password](docs/screenshots/09-audit.png)<br/>The audit of a show and a copy of a password |
 | ![The users, in the dark theme](docs/screenshots/10-users-dark.png)<br/>The users, in the dark theme | ![A snippet in Python, highlighted](docs/screenshots/11-snippet.png)<br/>A snippet in Python, highlighted |
+| ![The alerts of an admin](docs/screenshots/12-alerts.png)<br/>The alerts of an admin: a user file that is not sealed, and settings changed outside Kiler, with their sealed version to put back | |
 
 The screenshots come from the E2E tests (`ScreenshotTests`), on the made-up demo data. The data folder at the foot of each page is blurred, as its path holds the Windows account of the machine.
 
@@ -113,6 +117,7 @@ dotnet run --project tools\Kiler.DemoData -- dev-data
 | `demo.admin` | 3 Secret | admin, editor | `admin-demo` |
 | `demo.editor` | 2 Confidential | editor | `editor-demo` |
 | `demo.reader` | 1 Internal | reads only | `reader-demo` |
+| `demo.visitor` | 1 Internal | reads only: wrote the editor right into their own file, which is then not sealed, so an admin sees it on the Alerts screen | `visitor-demo` |
 
 `--replace` makes the demo again over a `dev-data` that is there (stop the Kiler that runs on it first), and `--volume` makes 2000 records.
 
@@ -125,7 +130,7 @@ npm run dev -- --account demo.admin
 
 ### Start using it
 
-1. Put `Kiler.exe` into a network folder that everyone who uses it can read and write (a UNC path or a mapped drive), such as a folder on the file server at work or on a NAS at home.
+1. Put `Kiler.exe` and its signed `version.json` ([docs/release.md](docs/release.md)) into a network folder that everyone who uses it can read and write (a UNC path or a mapped drive), such as a folder on the file server at work or on a NAS at home.
 2. Each user starts it once from there. Kiler copies itself to `%LOCALAPPDATA%\Programs\Kiler`, adds Kiler to the Start menu, remembers the shared folder, and starts the copy. From then on, Kiler starts from the Start menu.
 3. At the very first start `data\` is not there yet, so the setup wizard runs. It makes `data\` beside the exe, with the levels and the admin, and shows the recovery key once: keep it somewhere safe (restoring access with it comes after 1.0).
 4. The admin adds the users, each with a temporary password, which the user changes at the first sign-in.
@@ -151,4 +156,4 @@ Kiler 1.0 is the exam project of the course "AI-Assisted Development" at SoftUni
 
 The project's skills, review subagents and hooks are in `.claude/`, and the work went by the plan in [docs/PLAN.md](docs/PLAN.md) and the tasks in [docs/tasks/](docs/tasks/README.md). The API is described in [docs/api.md](docs/api.md).
 
-Some parts of the design come after 1.0, among them signed updates of the local copy (until then a new version is installed by hand), restoring admin access with the recovery key, private records with a personal key, the admin seal, the template screen, and Markdown documents with diagrams. The list is in [docs/PLAN.md, section 10](docs/PLAN.md#10-deferred-until-after-the-exam).
+Some parts of the design come after 1.0, among them restoring admin access with the recovery key, private records with a personal key, the template screen, and Markdown documents with diagrams. The list is in [docs/PLAN.md, section 10](docs/PLAN.md#10-deferred-until-after-the-exam).

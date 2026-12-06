@@ -5,11 +5,12 @@ using static Microsoft.Playwright.Assertions;
 namespace Kiler.E2E;
 
 /// <summary>
-/// The eleven screenshots for the write-up and the README (M6.13, M6.24, PLAN M8 step 5 and "Before the exam", item 4), on
-/// one demo Kiler in a window of 1280 × 800, each of the whole page with its header: the main view with a search and the
-/// tree, the padlocks of a guest and a shown password, the form of a "+" with the stash picker open, a query with its
+/// The twelve screenshots for the write-up and the README (M6.13, M6.24, M4.20, PLAN M8 step 5 and "Before the exam", item
+/// 4), on one demo Kiler in a window of 1280 × 800, each of the whole page with its header: the main view with a search and
+/// the tree, the padlocks of a guest and a shown password, the form of a "+" with the stash picker open, a query with its
 /// "Parameters", the history of a record that two users changed, the conflict with its two versions, the trash, the audit
-/// of the shown and copied passwords, the users in the dark theme, and a snippet highlighted in Python. They go to
+/// of the shown and copied passwords, the users in the dark theme, a snippet highlighted in Python, and the alerts of the
+/// seal, one with "Put back the sealed version". They go to
 /// <see cref="FolderVariable"/> (<c>artifacts\screenshots</c> from <c>e2e.ps1</c>, which CI uploads), else
 /// <c>screenshots\</c> beside the test DLL. The data folder at the foot is blurred, as its path holds the Windows account
 /// of the machine (<see cref="SaveAsync"/>). A write of the run does not hide the shown password, as only a change of its
@@ -175,6 +176,19 @@ public class ScreenshotTests(KilerBrowser browser)
         await SaveAsync(p, folder, "10-users-dark");
         await theme.SelectOptionAsync(new SelectOptionValue { Label = "Light" });
         await Expect(p.Locator("html")).ToHaveAttributeAsync("data-theme", "light");
+
+        // The alerts: the user file in which the visitor wrote the editor right, and a settings.json written without the seal
+        // while Kiler runs, whose sealed version is put back after the shot, so the header of the next shot has one alert.
+        await HeaderLink(p, "Alerts (1)").ClickAsync();
+        await Expect(p.GetByRole(AriaRole.Heading, new() { Name = "Alerts", Level = 1 })).ToBeVisibleAsync();
+        var alerts = p.GetByRole(AriaRole.Main).Locator("tbody").GetByRole(AriaRole.Row);
+        await Expect(alerts).ToHaveCountAsync(1);
+        Demo.WriteSettingsWithoutTheSeal(exe);
+        await Expect(alerts).ToHaveCountAsync(2, new() { Timeout = 30_000 });
+        await Expect(HeaderLink(p, "Alerts (2)")).ToBeVisibleAsync();
+        await SaveAsync(p, folder, "12-alerts");
+        await alerts.Filter(new() { HasText = "settings.json" }).GetByRole(AriaRole.Button, new() { Name = "Put back the sealed version" }).ClickAsync();
+        await Expect(alerts).ToHaveCountAsync(1);
 
         // A second page saves the record while the first holds its form, whose save then gets the conflict.
         await Demo.ToMainViewAsync(p);

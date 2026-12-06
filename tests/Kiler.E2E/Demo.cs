@@ -1,7 +1,10 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Kiler.App;
 using Kiler.App.Tests;
+using Kiler.Core;
 using Kiler.DemoData;
+using Kiler.Storage;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -52,6 +55,30 @@ internal static class Demo
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+        }
+    }
+
+    /// <summary>
+    /// Writes a <c>settings.json</c> without the seal into the data folder of <paramref name="exe"/>, at the version after the
+    /// one there, with the lock after a day, as another Kiler or a script of anyone who can write the shared folder could
+    /// (M4.20). A run whose local copy has loaded the sealed version keeps taking it, and an admin sees the alert with "Put back
+    /// the sealed version" after its next load, some 10 s later (M4.16c, M4.19a). It writes through a local copy of its own,
+    /// in a temporary folder, as <see cref="DemoKiler.Make"/> does.
+    /// </summary>
+    public static void WriteSettingsWithoutTheSeal(KilerExe exe)
+    {
+        var work = new TempFolder();
+        try
+        {
+            var copy = DataCopy.Open(DataFolder.Open(exe.DataFolder, FileOwner.Instance), work.Path, TimeProvider.System);
+            copy.Load();
+            var version = copy.Documents().Single(document => document.Key == SettingsFile.Key).Read.Document!.Version;
+            var written = copy.Replace(SettingsFile.Key, version, new SettingsFile(DemoKiler.GuestMode, autoLockMinutes: 1440).ToContent());
+            Assert.Equal(WriteOutcome.Written, written.Outcome);
+        }
+        finally
+        {
+            DeleteWork(work);
         }
     }
 

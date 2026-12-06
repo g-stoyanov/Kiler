@@ -58,7 +58,8 @@ Console.WriteLine($"Levels: {string.Join(", ", DemoKiler.LevelNames)}; guest mod
 foreach (var user in DemoKiler.Users)
 {
     var rights = user.IsAdmin ? "admin" : user.CanEdit ? "editor" : "reader";
-    Console.WriteLine($"  {user.Account,-12} {DemoKiler.LevelNames[user.Level],-5} {rights,-6} password {user.Password}");
+    var alert = user.WroteCanEdit ? " (wrote the editor right into their own file, which is not sealed: the alert of the admin)" : "";
+    Console.WriteLine($"  {user.Account,-12} {DemoKiler.LevelNames[user.Level],-5} {rights,-6} password {user.Password}{alert}");
 }
 
 Console.WriteLine("Start Kiler on it with --data <folder> --account <account>; for dev-data, in src\\ui: npm.cmd run dev -- --account demo.admin");

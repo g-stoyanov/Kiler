@@ -16,7 +16,7 @@ public class BrowseTests(KilerBrowser browser)
     [Fact(Skip = KilerBrowser.NoExe, SkipUnless = nameof(KilerBrowser.HasExe), SkipType = typeof(KilerBrowser))]
     public async Task TheSearch_TheFilters_AndTheStashTree_NarrowTheList()
     {
-        var reader = DemoKiler.Users.Single(user => !user.CanEdit);
+        var reader = DemoKiler.Reader;
         var set = DemoRecords.Set;
         using var exe = Demo.NewExe();
         using var run = Demo.Start(exe, reader);

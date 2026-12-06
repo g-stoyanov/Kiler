@@ -47,11 +47,26 @@ public sealed class DemoKilerTests(DemoKilerTests.Made made) : IClassFixture<Dem
         Assert.Equal((user.DisplayName, user.CanEdit, user.IsAdmin, false), (session.DisplayName, session.CanEdit, session.IsAdmin, session.MustChangePassword));
 
         // The admin key that sealed levels.json sealed the user file too, the wizard's or an admin action's (M4.14), and only
-        // the admin holds its private key.
+        // the admin holds its private key; the file of the visitor, who wrote canEdit into it, is not sealed (M4.20).
         var publicKey = Assert.IsType<string>(session.AdminPublicKey);
+        var file = made.Files.Users[account].Model!;
         Assert.True(made.Files.Levels!.Model!.IsSealedBy(publicKey), "The public key of the session is not the one that sealed levels.json.");
-        Assert.True(made.Files.Users[account].Model!.IsSealedBy(publicKey), "The demo user file is not sealed.");
+        Assert.Equal((user.CanEdit || user.WroteCanEdit, !user.WroteCanEdit), (file.CanEdit, file.IsSealedBy(publicKey)));
+        Assert.Equal(user.WroteCanEdit ? RightsRefusal.NotSealed : (RightsRefusal?)null, session.RightsRefused);
         Assert.Equal(user.IsAdmin, session.HoldsAdminKey);
+    }
+
+    /// <summary>The demo has one user who wrote the editor right into their own file (M4.20), so an admin sees an alert.</summary>
+    [Fact]
+    public void Make_WritesOneUserFileNotSealed_ThatOfTheVisitor()
+    {
+        using var admin = made.SignIn(DemoKiler.Admin);
+        var publicKey = Assert.IsType<string>(admin.AdminPublicKey);
+
+        var notSealed = made.Files.Users.Values.Where(file => !file.Model!.IsSealedBy(publicKey)).Select(file => file.Model!.Account);
+
+        Assert.Equal([DemoKiler.Visitor.Account], notSealed);
+        Assert.Equal([DemoKiler.Visitor], DemoKiler.Users.Where(user => user.WroteCanEdit));
     }
 
     [Fact]
