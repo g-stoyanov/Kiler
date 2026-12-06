@@ -5,6 +5,7 @@ import { afterAdminRefusal } from './admin.ts';
 import { AdminRefusal } from './AdminRefusal.tsx';
 import { auditRows, dayBounds, dayOf, shiftDay } from './audit.ts';
 import './Audit.css';
+import { MarkLines } from './MarkLines.tsx';
 import { texts } from './texts.ts';
 
 type AuditRead =
@@ -134,6 +135,7 @@ function AuditDay({ read, onTryAgain }: { read: AuditRead; onTryAgain: () => voi
                   <td>{row.account}</td>
                   <td>
                     <Link to={row.link}>{row.name}</Link>
+                    <MarkLines lines={row.marks} />
                   </td>
                   <td>{row.field}</td>
                   <td>{row.use}</td>

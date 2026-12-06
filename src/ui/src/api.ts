@@ -171,6 +171,8 @@ export interface AdminUser {
   sealed: boolean;
   /** Why the file does not fit or is damaged; null when it fits. */
   invalid: string | null;
+  /** The marks of the file, as the alerts give them (docs/api.md, "Mark", M4.18a); `[]` without any. */
+  marks: Mark[];
 }
 
 export interface AdminUsers {
@@ -392,6 +394,11 @@ export interface RecordData extends ListItem {
   levels: number[];
   createdBy: Author;
   createdAt: string;
+  /**
+   * For an admin, the marks of the record by its owner (`ownerNotAllowed`, `ownerNotEditor`, `ownerUnknown`; M4.18b),
+   * `[]` without any; null for another session.
+   */
+  marks: Mark[] | null;
 }
 
 /** A version of a record (`GET /api/records/{id}/history`, docs/api.md, "Version"). */
@@ -554,6 +561,11 @@ export interface AuditEntry {
   field: string;
   use: SecretUse;
   level: number;
+  /**
+   * The marks by the owner of the file of the entry (M4.18b): `ownerNotAllowed`, whose `owner` made the file when it is
+   * not `account`, and `ownerUnknown`; `[]` without any.
+   */
+  marks: Mark[];
 }
 
 /** The answer of `GET /api/admin/audit`. */
@@ -1074,6 +1086,7 @@ function readAdminUser(body: unknown): AdminUser {
         keysMatchLevel,
         sealed,
         invalid,
+        marks: readList(body.marks, readMark),
       };
     }
   }
@@ -1226,7 +1239,7 @@ function readAuditEntry(body: unknown): AuditEntry {
       known !== undefined &&
       isWholeNumber(level)
     ) {
-      return { at, account, record, name, field, use: known, level };
+      return { at, account, record, name, field, use: known, level, marks: readList(body.marks, readMark) };
     }
   }
 
@@ -1407,6 +1420,7 @@ function readRecordData(body: unknown): RecordData {
       levels: readList(body.levels, readLevel),
       createdBy: readAuthor(body.createdBy),
       createdAt: body.createdAt,
+      marks: body.marks === null ? null : readList(body.marks, readMark),
     };
   }
 

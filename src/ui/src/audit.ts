@@ -1,5 +1,6 @@
 import type { AuditEntry } from './api.ts';
 import { recordPath } from './fields.ts';
+import { markLines } from './marks.ts';
 import { texts } from './texts.ts';
 
 /** A row of the audit screen: one view of a `secret` of the top level. */
@@ -13,6 +14,8 @@ export interface AuditRow {
   link: string;
   field: string;
   use: string;
+  /** The sentences of the marks by the owner of the file of the entry (M4.19b), `[]` without any. */
+  marks: string[];
 }
 
 /** A local day as the date field gives it, `2026-10-31`, the years 1 to 9999. */
@@ -94,5 +97,6 @@ export function auditRows(entries: AuditEntry[], timeZone?: string): AuditRow[] 
     link: recordPath(entry.record),
     field: entry.field,
     use: texts.audit.uses[entry.use],
+    marks: markLines(entry.marks, 'audit'),
   }));
 }

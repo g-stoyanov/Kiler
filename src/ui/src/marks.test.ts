@@ -68,6 +68,12 @@ describe('markLines (M4.19a)', () => {
     expect(markLines(marks, 'stash')).toEqual([t.ownerNotAuthor('demo.reader'), t.ownerNotEditor('demo.other')]);
   });
 
+  it('says of an entry of the audit who made its file, by the account of the entry (M4.19b)', () => {
+    expect(
+      markLines([{ reason: 'ownerNotAllowed', owner: 'demo.reader' }, { reason: 'ownerUnknown' }], 'audit'),
+    ).toEqual([t.ownerNotAccount('demo.reader'), t.ownerUnknown]);
+  });
+
   it('gives no line without marks', () => {
     expect(markLines([], 'record')).toEqual([]);
   });

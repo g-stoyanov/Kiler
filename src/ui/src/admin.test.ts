@@ -16,6 +16,7 @@ import {
   usersReducer,
   type NewUserForm,
   type UsersState,
+  userMarkLines,
 } from './admin.ts';
 import { ApiError, levelsChanged, levelsNotSealed, type AdminLevel, type AdminUser, type AdminUsers } from './api.ts';
 import { texts } from './texts.ts';
@@ -37,6 +38,7 @@ const user: AdminUser = {
   keysMatchLevel: true,
   sealed: true,
   invalid: null,
+  marks: [],
 };
 
 const users: AdminUsers = { users: [user], fewAdmins: true };
@@ -249,5 +251,24 @@ describe('usersReducer', () => {
 
     const failed = usersReducer(ready, { type: 'readFailed', message: 'no', signInAgain: false });
     expect(usersReducer(failed, { type: 'reading' }).list).toEqual({ state: 'reading' });
+  });
+});
+
+describe('userMarkLines (M4.19b)', () => {
+  it('words the marks of a user file, without the reason that its short mark already gives', () => {
+    expect(
+      userMarkLines({
+        ...user,
+        marks: [
+          { reason: 'invalid', invalid: 'The member level is missing.' },
+          { reason: 'notSealed' },
+          { reason: 'ownerNotAllowed', owner: 'demo.reader' },
+        ],
+      }),
+    ).toEqual([texts.marks.notSealedUser, texts.marks.ownerNotUser('demo.reader')]);
+  });
+
+  it('gives no line without marks', () => {
+    expect(userMarkLines(user)).toEqual([]);
   });
 });

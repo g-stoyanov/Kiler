@@ -10,6 +10,7 @@ import {
   type Rights,
   type RightsRequest,
 } from './api.ts';
+import { markLines } from './marks.ts';
 import { texts } from './texts.ts';
 import { limits } from './wizard.ts';
 
@@ -250,4 +251,15 @@ function afterAction(state: UsersState, { user, temporaryPassword }: AdminUserAn
         ? undefined
         : { account: user.account, displayName: name, password: temporaryPassword, level: user.level ?? 0 },
   };
+}
+
+/**
+ * The sentences of the marks of a user file on the users screen (M4.19b), beside its short marks. A file that does not
+ * fit already says why in a short mark, so its `invalid` is left out here.
+ */
+export function userMarkLines(user: AdminUser): string[] {
+  return markLines(
+    user.marks.filter((mark) => mark.reason !== 'invalid'),
+    'user',
+  );
 }

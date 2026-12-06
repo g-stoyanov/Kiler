@@ -11,11 +11,17 @@ import {
   type Template,
 } from './api.ts';
 import { isCodeValue, urlView, valueText } from './fields.ts';
+import { markLines } from './marks.ts';
 
 /*
  * The logic of the record view (M6.5, design 8.2): the links of the stash path, who gets which button, what each field
  * shows, and the shown values of the `secret` fields.
  */
+
+/** The sentences of the marks of a record by its owner (M4.19b): for an admin only, as another session gets none. */
+export function recordMarkLines(record: RecordData): string[] {
+  return record.marks === null ? [] : markLines(record.marks, 'record');
+}
 
 /** How long a shown `secret` stays on the screen: long enough to read it or type it by hand (decided in M6.5). */
 export const shownSeconds = 30;

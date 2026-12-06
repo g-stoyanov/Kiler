@@ -26,6 +26,7 @@ import {
   fieldRows,
   hideAtSessionChange,
   offersEdit,
+  recordMarkLines,
   offersSecret,
   padlockAction,
   pathParts,
@@ -36,6 +37,7 @@ import './RecordPage.css';
 import { SecretField } from './SecretField.tsx';
 import { useSessionStore } from './session.ts';
 import { signInFrom } from './signIn.ts';
+import { MarkLines } from './MarkLines.tsx';
 import { texts } from './texts.ts';
 
 type ReadState =
@@ -207,6 +209,7 @@ function RecordView({
   const store = useSessionStore();
   const [deleting, setDeleting] = useState<Deleting>({ state: 'none' });
   const path = pathParts(record.stash);
+  const marks = recordMarkLines(record);
 
   // Over the version that the page shows; a newer one is a conflict, with the record as it is now (docs/api.md).
   const sendDelete = () => {
@@ -275,6 +278,11 @@ function RecordView({
             onReload(current);
           }}
         />
+      )}
+      {marks.length > 0 && (
+        <div className="banner banner-warning" role="status">
+          <MarkLines lines={marks} />
+        </div>
       )}
       {record.fields.length === 0 && (
         <p className="banner banner-warning" role="status">

@@ -111,6 +111,7 @@ function record(fields: RecordField[], description: RecordField = other('descrip
     createdAt: '2026-10-21T11:32:00Z',
     updatedBy: author,
     updatedAt: '2026-10-21T11:32:00Z',
+    marks: null,
   };
 }
 

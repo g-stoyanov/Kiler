@@ -16,6 +16,7 @@ export const marks = {
   ownerNotEditor: (owner: string) => `Saved by ${owner}, who is not an editor now.`,
   ownerNotAuthorNorEditor: (owner: string) =>
     `Saved by ${owner}, who is neither the author of its last change nor an editor now.`,
+  ownerNotAccount: (owner: string) => `Its file was made by ${owner}, not by this account.`,
   ownerUnknown: 'Saved by an owner that is not the account of a user, or that cannot be read.',
   outside: {
     gone: 'Deleted outside Kiler, not to the trash.',

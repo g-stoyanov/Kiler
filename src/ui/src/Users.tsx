@@ -28,11 +28,13 @@ import {
   usersReducer,
   type NewUserProblems,
   type TemporaryPassword,
+  userMarkLines,
 } from './admin.ts';
 import { AdminRefusal } from './AdminRefusal.tsx';
 import { Field } from './Field.tsx';
 import { Secret } from './Secret.tsx';
 import { useSessionStore } from './session.ts';
+import { MarkLines } from './MarkLines.tsx';
 import { texts } from './texts.ts';
 
 /**
@@ -262,11 +264,15 @@ function rightsOf(user: AdminUser): string {
   return rights.join(', ');
 }
 
-/** The marks of a user file: the admin's own, a temporary password, keys that do not match the level, and a damaged file. */
+/**
+ * The marks of a user file: the admin's own, a temporary password, keys that do not match the level, and a damaged file
+ * as short marks, and below them the sentences of the marks that the alerts give too (M4.19b).
+ */
 function Marks({ user, own }: { user: AdminUser; own: boolean }) {
   const t = texts.users;
+  const lines = userMarkLines(user);
   return (
-    <span className="marks">
+    <div className="marks">
       {own && <span className="mark">{t.you}</span>}
       {user.invalid !== null && <span className="mark mark-danger">{t.unreadable(user.invalid)}</span>}
       {user.invalid === null && !user.keysMatchLevel && (
@@ -279,7 +285,8 @@ function Marks({ user, own }: { user: AdminUser; own: boolean }) {
           {t.temporary}
         </span>
       )}
-    </span>
+      <MarkLines lines={lines} />
+    </div>
   );
 }
 

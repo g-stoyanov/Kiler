@@ -389,6 +389,20 @@ a.field-value {
   white-space: nowrap;
 }
 
+/* The sentences of the marks of a file (M4.19b): the users screen, the record page and the audit screen. */
+.mark-lines {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  color: var(--color-danger);
+}
+
+.banner .mark-lines {
+  font-size: inherit;
+  color: inherit;
+}
+
 .mark-danger {
   color: var(--color-danger);
   border-color: currentColor;

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AuditEntry } from './api.ts';
 import { auditRows, dayBounds, dayOf, localTime, shiftDay } from './audit.ts';
+import { texts } from './texts.ts';
 
 // The local days are those of a zone with a change of the clock, whatever the zone of the machine: Node takes a new TZ
 // of `process.env` at once, also on Windows, and Vitest runs each test file in a process of its own (its pool `forks`).
@@ -81,6 +82,7 @@ describe('the rows', () => {
     field: 'password',
     use: 'copy',
     level: 3,
+    marks: [],
   };
 
   it('give the local time, the record as a link with its name, and the use', () => {
@@ -93,6 +95,7 @@ describe('the rows', () => {
         link: '/records/k3x9q2mf',
         field: 'password',
         use: 'Copy',
+        marks: [],
       },
       {
         key: '1',
@@ -102,11 +105,29 @@ describe('the rows', () => {
         link: '/records/k3x9q2mf',
         field: 'password',
         use: 'Show',
+        marks: [],
       },
     ]);
   });
 
   it('give the time in another zone when it is named', () => {
     expect(localTime(entry.at, 'UTC')).toBe('22:30:05');
+  });
+});
+
+describe('the marks of the rows (M4.19b)', () => {
+  it('word the marks by the owner of the file of an entry', () => {
+    const entry: AuditEntry = {
+      at: '2026-10-31T22:30:05Z',
+      account: 'demo.admin',
+      record: 'k3x9q2mf',
+      name: 'Payments production database',
+      field: 'password',
+      use: 'copy',
+      level: 3,
+      marks: [{ reason: 'ownerNotAllowed', owner: 'demo.reader' }],
+    };
+
+    expect(auditRows([entry])[0]?.marks).toEqual([texts.marks.ownerNotAccount('demo.reader')]);
   });
 });

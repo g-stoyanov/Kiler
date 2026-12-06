@@ -12,8 +12,10 @@ import {
   shownSeconds,
   ShownSecrets,
   type SecretView,
+  recordMarkLines,
 } from './recordView.ts';
 import { SessionStore } from './session.ts';
+import { texts } from './texts.ts';
 
 const guest: Session = {
   account: 'demo.user',
@@ -52,6 +54,7 @@ const record: RecordData = {
   createdAt: '2026-09-30T08:10:00Z',
   updatedBy: { account: 'demo.editor', name: null },
   updatedAt: '2026-10-21T11:32:00Z',
+  marks: null,
 };
 
 describe('the stash path', () => {
@@ -387,5 +390,24 @@ describe('the shown secrets', () => {
     await answer('made-up-3');
     store.sessionChanged();
     expect(view()).toEqual({ state: 'shown', value: 'made-up-3' });
+  });
+});
+
+describe('recordMarkLines (M4.19b)', () => {
+  it('words the marks of a record by its owner for an admin, and the two of one owner as one line', () => {
+    expect(
+      recordMarkLines({
+        ...record,
+        marks: [
+          { reason: 'ownerNotAllowed', owner: 'demo.reader' },
+          { reason: 'ownerNotEditor', owner: 'demo.reader' },
+        ],
+      }),
+    ).toEqual([texts.marks.ownerNotAuthorNorEditor('demo.reader')]);
+  });
+
+  it('gives no line to a session other than an admin, nor without marks', () => {
+    expect(recordMarkLines(record)).toEqual([]);
+    expect(recordMarkLines({ ...record, marks: [] })).toEqual([]);
   });
 });

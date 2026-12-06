@@ -353,6 +353,7 @@ describe('the admin actions', () => {
     keysMatchLevel: true,
     sealed: true,
     invalid: null,
+    marks: [],
   };
   const damaged = {
     ...user,
@@ -372,6 +373,22 @@ describe('the admin actions', () => {
 
     expect(await getAdminUsers()).toEqual({ users: [user, damaged], fewAdmins: true });
     expect(fetch.mock.calls[0]?.[0]).toBe('/api/admin/users');
+  });
+
+  it('reads the marks of a user file (M4.19b)', async () => {
+    stubFetch(() =>
+      json({
+        users: [
+          {
+            ...user,
+            marks: [{ reason: 'ownerNotAllowed', owner: 'demo.reader', outside: null, lastGood: null, invalid: null }],
+          },
+        ],
+        fewAdmins: false,
+      }),
+    );
+
+    expect((await getAdminUsers()).users[0]?.marks).toEqual([{ reason: 'ownerNotAllowed', owner: 'demo.reader' }]);
   });
 
   it('reads the levels', async () => {
@@ -440,6 +457,7 @@ describe('the admin actions', () => {
     field: 'password',
     use: 'show',
     level: 3,
+    marks: [],
   };
 
   it('reads the audit of a span in UTC, with the count of the lines that do not fit', async () => {
@@ -454,11 +472,30 @@ describe('the admin actions', () => {
     );
   });
 
+  it('reads the marks of an entry (M4.19b)', async () => {
+    stubFetch(() =>
+      json({
+        entries: [
+          {
+            ...entry,
+            marks: [{ reason: 'ownerNotAllowed', owner: 'demo.reader', outside: null, lastGood: null, invalid: null }],
+          },
+        ],
+        skipped: 0,
+      }),
+    );
+
+    expect((await getAudit('2026-10-30T22:00:00.000Z', '2026-10-31T22:00:00.000Z')).entries[0]?.marks).toEqual([
+      { reason: 'ownerNotAllowed', owner: 'demo.reader' },
+    ]);
+  });
+
   it.each([
     ['an audit without skipped', { entries: [entry] }],
     ['an audit without entries', { skipped: 0 }],
     ['an entry with a use other than show and copy', { entries: [{ ...entry, use: 'edit' }], skipped: 0 }],
     ['an entry without its name', { entries: [{ ...entry, name: undefined }], skipped: 0 }],
+    ['an entry without marks', { entries: [{ ...entry, marks: undefined }], skipped: 0 }],
     ['an entry whose time is not a date', { entries: [{ ...entry, at: 'yesterday' }], skipped: 0 }],
     ['an entry whose level is not a whole number', { entries: [{ ...entry, level: '3' }], skipped: 0 }],
   ])('turns %s into "invalid"', async (_, body) => {
@@ -531,6 +568,7 @@ describe('the admin actions', () => {
       { users: [{ ...user, keysMatchLevel: undefined }], fewAdmins: false },
     ],
     ['a user without sealed', () => getAdminUsers(), { users: [{ ...user, sealed: undefined }], fewAdmins: false }],
+    ['a user without marks', () => getAdminUsers(), { users: [{ ...user, marks: undefined }], fewAdmins: false }],
     ['users without fewAdmins', () => getAdminUsers(), { users: [user] }],
     ['a level that is not a whole number', () => getAdminLevels(), { levels: [{ level: '0', name: 'Guest' }] }],
     [
@@ -709,6 +747,7 @@ const record = {
   ],
   createdBy: { account: 'demo.admin', name: null },
   createdAt: '2026-09-30T08:10:00Z',
+  marks: null,
 };
 const trashItem = { ...listItem, levels: [1] };
 const versions = [
@@ -802,6 +841,16 @@ describe('the reads of the records', () => {
     ],
     ['the records', () => getRecords({}), '/api/records', recordsAnswer, recordsAnswer],
     ['a record', () => getRecord('k3x9q2mf'), '/api/records/k3x9q2mf', record, record],
+    [
+      'a record with its marks for an admin (M4.19b)',
+      () => getRecord('k3x9q2mf'),
+      '/api/records/k3x9q2mf',
+      {
+        ...record,
+        marks: [{ reason: 'ownerNotAllowed', owner: 'demo.reader', outside: null, lastGood: null, invalid: null }],
+      },
+      { ...record, marks: [{ reason: 'ownerNotAllowed', owner: 'demo.reader' }] },
+    ],
     ['the stashes of position 1', () => getStashes([]), '/api/stashes', { stashes }, stashes],
     [
       'the stashes of position 3',
@@ -869,6 +918,7 @@ describe('the reads of the records', () => {
       () => getRecord('k3x9q2mf'),
       withField({ key: 'host', level: 1, kind: 'value', value: true, levelName: null }),
     ],
+    ['a record without marks', () => getRecord('k3x9q2mf'), { ...record, marks: undefined }],
     ['a record without who created it', () => getRecord('k3x9q2mf'), { ...record, createdBy: undefined }],
     ['a date that is not a date', () => getRecord('k3x9q2mf'), { ...record, updatedAt: 'yesterday' }],
     ['levels that are not whole numbers', () => getRecord('k3x9q2mf'), { ...record, levels: [1, 'Prod'] }],
