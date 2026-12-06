@@ -13,6 +13,7 @@ import {
   getAdminLevels,
   getAdminStashes,
   getAdminUsers,
+  getAlerts,
   getAudit,
   getData,
   getHealth,
@@ -30,6 +31,7 @@ import {
   mergeStash,
   messageOf,
   noActivity,
+  putBack,
   recordsSearch,
   renameLevel,
   renameStash,
@@ -541,6 +543,130 @@ describe('the admin actions', () => {
     stubFetch(() => json(body));
 
     expect((await failure(request())).kind).toBe('invalid');
+  });
+});
+
+describe('the alerts (M4.19a)', () => {
+  const none = { owner: null, outside: null, lastGood: null, invalid: null };
+  const levels = {
+    file: 'levels',
+    id: null,
+    inTrash: false,
+    name: null,
+    sealed: { version: 4, onShare: false },
+    marks: [{ ...none, reason: 'changedOutside', outside: 'editedInPlace', lastGood: 4 }],
+  };
+  const user = {
+    file: 'user',
+    id: 'demo.user',
+    inTrash: false,
+    name: 'Demo User',
+    sealed: null,
+    marks: [
+      { ...none, reason: 'notSealed' },
+      { ...none, reason: 'ownerNotAllowed', owner: 'demo.reader' },
+    ],
+  };
+  const record = {
+    file: 'record',
+    id: 'k3x9q2mf',
+    inTrash: true,
+    name: null,
+    sealed: null,
+    marks: [
+      { ...none, reason: 'invalid', invalid: 'The member fields is missing.' },
+      { ...none, reason: 'ownerNotEditor', owner: 'demo.reader' },
+      { ...none, reason: 'ownerUnknown' },
+      { ...none, reason: 'olderSealed' },
+      { ...none, reason: 'changedOutside', outside: 'gone', lastGood: null },
+    ],
+  };
+
+  it('reads the alerts, each mark with what its reason carries', async () => {
+    const fetch = stubFetch(() => json({ alerts: [levels, user, record], count: 3 }));
+
+    expect(await getAlerts()).toEqual({
+      alerts: [
+        { ...levels, marks: [{ reason: 'changedOutside', outside: 'editedInPlace', lastGood: 4 }] },
+        { ...user, marks: [{ reason: 'notSealed' }, { reason: 'ownerNotAllowed', owner: 'demo.reader' }] },
+        {
+          ...record,
+          marks: [
+            { reason: 'invalid', invalid: 'The member fields is missing.' },
+            { reason: 'ownerNotEditor', owner: 'demo.reader' },
+            { reason: 'ownerUnknown' },
+            { reason: 'olderSealed' },
+            { reason: 'changedOutside', outside: 'gone', lastGood: null },
+          ],
+        },
+      ],
+      count: 3,
+    });
+    expect(fetch.mock.calls[0]?.[0]).toBe('/api/admin/alerts');
+  });
+
+  it('puts back levels.json, settings.json and a template with POST, without a body, and gives the version', async () => {
+    const fetch = stubFetch(() => json({ version: 5 }));
+
+    expect(await putBack({ file: 'levels' })).toBe(5);
+    expect(await putBack({ file: 'settings' })).toBe(5);
+    expect(await putBack({ file: 'template', id: '../levels?x' })).toBe(5);
+
+    expect(fetch.mock.calls.map(([path, init]) => [path, init?.method, init?.body])).toEqual([
+      ['/api/admin/levels/put-back', 'POST', undefined],
+      ['/api/admin/settings/put-back', 'POST', undefined],
+      ['/api/admin/templates/..%2Flevels%3Fx/put-back', 'POST', undefined],
+    ]);
+  });
+
+  it.each([
+    ['alerts without their count', { alerts: [] }],
+    ['alerts without their list', { count: 0 }],
+    ['a kind of file that this page does not know', { alerts: [{ ...user, file: 'private' }], count: 1 }],
+    ['a user without its account', { alerts: [{ ...user, id: null }], count: 1 }],
+    ['a record whose id is blank', { alerts: [{ ...record, id: '' }], count: 1 }],
+    ['levels.json with an id', { alerts: [{ ...levels, id: 'levels' }], count: 1 }],
+    ['an alert without inTrash', { alerts: [{ ...user, inTrash: undefined }], count: 1 }],
+    ['a sealed version without onShare', { alerts: [{ ...levels, sealed: { version: 4 } }], count: 1 }],
+    ['an alert without its marks', { alerts: [{ ...user, marks: undefined }], count: 1 }],
+    ['a reason that this page does not know', { alerts: [{ ...user, marks: [{ ...none, reason: 'odd' }] }], count: 1 }],
+    [
+      'an owner mark without the owner',
+      { alerts: [{ ...user, marks: [{ ...none, reason: 'ownerNotAllowed' }] }], count: 1 },
+    ],
+    [
+      'a change outside Kiler without how',
+      { alerts: [{ ...user, marks: [{ ...none, reason: 'changedOutside', lastGood: 2 }] }], count: 1 },
+    ],
+    [
+      'a change outside Kiler that this page does not know',
+      { alerts: [{ ...user, marks: [{ ...none, reason: 'changedOutside', outside: 'moved' }] }], count: 1 },
+    ],
+    [
+      'a mark of invalid without its reason',
+      { alerts: [{ ...user, marks: [{ ...none, reason: 'invalid' }] }], count: 1 },
+    ],
+    [
+      'a mark whose lastGood is not a whole number',
+      { alerts: [{ ...user, marks: [{ ...none, reason: 'notSealed', lastGood: '4' }] }], count: 1 },
+    ],
+  ])('turns %s into "invalid"', async (_, body) => {
+    stubFetch(() => json(body));
+
+    expect((await failure(getAlerts())).kind).toBe('invalid');
+  });
+
+  it('turns a put back whose answer has no version into "invalid", and keeps the sentence of a refusal', async () => {
+    stubFetch(() => json({}));
+    expect((await failure(putBack({ file: 'levels' }))).kind).toBe('invalid');
+
+    const sentence = 'The file has changed meanwhile. Read it again and try once more.';
+    stubFetch(() => json({ error: sentence }, 409));
+    expect(await failure(putBack({ file: 'settings' }))).toMatchObject({
+      kind: 'refused',
+      status: 409,
+      message: sentence,
+    });
   });
 });
 

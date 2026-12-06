@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { getAdminLevels, messageOf, renameLevel, type AdminLevel } from './api.ts';
-import { afterAdminRefusal, checkLevelName } from './admin.ts';
+import { afterAdminRefusal, checkLevelName, leadsToPutBack } from './admin.ts';
 import { AdminRefusal } from './AdminRefusal.tsx';
 import { Field } from './Field.tsx';
 import { useSessionStore } from './session.ts';
@@ -14,11 +15,14 @@ type LevelsList =
 interface Refusal {
   message: string;
   signInAgain: boolean;
+  /** `levels.json` in the shared folder is not the version that an admin sealed last, which the Alerts screen puts back. */
+  putBack: boolean;
 }
 
 /**
  * The levels of `levels.json` (M4.9): each gets a new name here, one rename at a time. A new level needs the recovery
- * key and new temporary passwords, so it comes after the exam (decisions of M4).
+ * key and new temporary passwords, so it comes after the exam (decisions of M4). A rename that Kiler refuses as
+ * `levels.json` is not the version that an admin sealed last leads to the Alerts screen, which puts it back (M4.19a).
  */
 export function Levels() {
   const store = useSessionStore();
@@ -72,7 +76,7 @@ export function Levels() {
       (error: unknown) => {
         const after = afterAdminRefusal(error);
         setSending(undefined);
-        setRefusal({ message: messageOf(error), signInAgain: after === 'signInAgain' });
+        setRefusal({ message: messageOf(error), signInAgain: after === 'signInAgain', putBack: leadsToPutBack(error) });
         if (after === 'readSession') {
           store.reload();
         } else if (after === 'readList') {
@@ -120,6 +124,13 @@ export function Levels() {
         />
       ))}
       {refusal !== undefined && <AdminRefusal message={refusal.message} signInAgain={refusal.signInAgain} />}
+      {refusal?.putBack === true && (
+        <div>
+          <Link className="button" to="/alerts">
+            {texts.levels.toAlerts}
+          </Link>
+        </div>
+      )}
     </section>
   );
 }

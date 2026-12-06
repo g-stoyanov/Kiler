@@ -534,7 +534,7 @@ Deletes a stash that no shared record has, over the version that the admin read:
 
 ### `GET /api/admin/alerts`
 
-The files that an admin should look at, each with its marks ("Mark"; M4.18a, the screen "Alerts" is M4.19):
+The files that an admin should look at, each with its marks ("Mark"; M4.18a, the screen "Alerts" is M4.19a):
 
 ```json
 {
@@ -561,7 +561,7 @@ The user files as the users screen lists them (M4.6, `host.md`), each with `mark
 
 ### `POST /api/admin/levels/put-back`, `POST /api/admin/settings/put-back` and `POST /api/admin/templates/{id}/put-back`
 
-Puts back the newest version of `levels.json`, `settings.json` or the template `{id}` that the admin key sealed (M4.16c; the button "Put back the sealed version" of the Alerts screen is M4.19), so that every Kiler takes it. A Kiler takes the sealed version with the highest number among the shared folder and its local copy ([tasks/M4.md](tasks/M4.md), "A seal that fails"), so the put back writes it at a version that no sealed version that a copy keeps is above (decided by the user in M4.16c):
+Puts back the newest version of `levels.json`, `settings.json` or the template `{id}` that the admin key sealed (M4.16c; the button "Put back the sealed version" of the Alerts screen is M4.19a), so that every Kiler takes it. A Kiler takes the sealed version with the highest number among the shared folder and its local copy ([tasks/M4.md](tasks/M4.md), "A seal that fails"), so the put back writes it at a version that no sealed version that a copy keeps is above (decided by the user in M4.16c):
 
 ```json
 { "version": 5 }

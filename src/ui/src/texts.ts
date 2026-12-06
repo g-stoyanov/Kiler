@@ -1,3 +1,4 @@
+import { alerts, marks } from './texts/alerts.ts';
 import { audit } from './texts/audit.ts';
 import { browse } from './texts/browse.ts';
 import { code } from './texts/code.ts';
@@ -231,12 +232,15 @@ export const texts = {
     rename: 'Rename',
     renaming: 'Renaming…',
     renamed: (level: number) => `Level ${level} is renamed.`,
+    toAlerts: 'Open the alerts, where its sealed version is put back',
     problems: {
       blank: 'A level needs a name.',
       long: 'A name has at most 40 characters.',
       twice: 'Another level has this name.',
     },
   },
+  alerts,
+  marks,
   browse,
   record,
   form,

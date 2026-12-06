@@ -119,7 +119,11 @@ internal static class AdminApi
             .Needs(Need.Admin);
     }
 
-    /// <summary>What the page says when an admin action was refused, but for a value that does not fit, whose reason is its own.</summary>
+    /// <summary>
+    /// What the page says when an admin action was refused, but for a value that does not fit, whose reason is its own. The page
+    /// acts on the sentence of <c>LevelsNotSealed</c> (<c>levelsNotSealed</c> in <c>src/ui/src/api.ts</c>), so a change of it
+    /// changes the page too.
+    /// </summary>
     public static string Message(AdminOutcome outcome) => outcome switch
     {
         AdminOutcome.OwnAccount => "An admin does not change their own user file here; another admin does. Your own password is changed on the password screen.",

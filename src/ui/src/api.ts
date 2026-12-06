@@ -143,6 +143,14 @@ export const passwordRefusals = {
  */
 export const levelsChanged = 'levels.json has changed since you signed in. Sign in again.';
 
+/**
+ * The 409 of a rename of a level while `levels.json` in the shared folder is not the version that an admin sealed last
+ * (`AdminApi.Message(AdminOutcome.LevelsNotSealed)` of Kiler.App), after which the levels screen leads to the put back on
+ * the Alerts screen (M4.19a).
+ */
+export const levelsNotSealed =
+  'levels.json in the shared folder is not the version that an admin sealed last, so a rename would build on a change that someone made in it. Put back its sealed version first.';
+
 /** A user file as the admin's list shows it (`GET /api/admin/users`, M4.6). */
 export interface AdminUser {
   account: string;
@@ -211,6 +219,71 @@ export interface AdminUserAnswer {
   /** Null when the action gave no keys: the rights other than making an admin. */
   temporaryPassword: string | null;
 }
+
+/** The reasons of a mark (docs/api.md, "Mark"; `MarkResponse` of Kiler.App). */
+export const markReasons = [
+  'invalid',
+  'notSealed',
+  'olderSealed',
+  'ownerNotAllowed',
+  'ownerNotEditor',
+  'ownerUnknown',
+  'changedOutside',
+] as const;
+
+export type MarkReason = (typeof markReasons)[number];
+
+/** How the file of a `changedOutside` mark was changed outside Kiler (docs/api.md, "Mark"). */
+export const outsideReasons = ['gone', 'damaged', 'editedInPlace', 'outOfOrder'] as const;
+
+export type OutsideReason = (typeof outsideReasons)[number];
+
+/**
+ * A reason why an admin should look at a file or an entry of the audit (docs/api.md, "Mark"; M4.18a and M4.18b), given
+ * to an admin session only, with what its reason carries: why the file does not fit, the account of the owner, or how
+ * the file was changed outside Kiler and the version of the last good bytes that the local copy keeps.
+ */
+export type Mark =
+  | { reason: 'invalid'; invalid: string }
+  | { reason: 'notSealed' | 'olderSealed' | 'ownerUnknown' }
+  | { reason: 'ownerNotAllowed' | 'ownerNotEditor'; owner: string }
+  | { reason: 'changedOutside'; outside: OutsideReason; lastGood: number | null };
+
+/** The kinds of the files of the alerts (docs/api.md, `GET /api/admin/alerts`), in the order that Kiler gives them. */
+export const markedFiles = ['levels', 'settings', 'user', 'template', 'stash', 'record'] as const;
+
+export type MarkedFile = (typeof markedFiles)[number];
+
+/** The newest version of a file that the admin key sealed, which Kiler takes (M4.16a, M4.16b). */
+export interface SealedVersion {
+  version: number;
+  /** Whether it is the file on the shared folder; while not, Kiler runs from its local copy, and the put back writes it. */
+  onShare: boolean;
+}
+
+/** A file that an admin should look at (docs/api.md, `GET /api/admin/alerts`, M4.18a). */
+export interface Alert {
+  file: MarkedFile;
+  /** The account of a user, or the id of a template, a stash or a record; null for `levels` and `settings`. */
+  id: string | null;
+  /** Whether it is the file in the trash. */
+  inTrash: boolean;
+  /** The display name of a user, or the name of a template, a stash or a record; null when it does not fit or is gone. */
+  name: string | null;
+  /** For `levels`, `settings` and `template`: the newest sealed version, which Kiler takes; null without one, and for the others. */
+  sealed: SealedVersion | null;
+  marks: Mark[];
+}
+
+export interface Alerts {
+  /** In the order of `markedFiles`, each kind by id, a file before its copy in the trash. */
+  alerts: Alert[];
+  /** The number of the files, for the link "Alerts (n)". */
+  count: number;
+}
+
+/** A file that "Put back the sealed version" writes to the shared folder again (M4.16c). */
+export type PutBackFile = { file: 'levels' | 'settings' } | { file: 'template'; id: string };
 
 /** Who made a version of a record (docs/api.md, "Author"). */
 export interface Author {
@@ -663,6 +736,26 @@ export function renameLevel(level: number, name: string): Promise<AdminLevel[]> 
 }
 
 /**
+ * The files that an admin should look at, each with its marks (M4.18a). It is activity for the automatic lock, like every
+ * request of the admin, so a read that follows a `changed` event goes with the mark of no activity, as every `GET` does.
+ */
+export function getAlerts(signal?: AbortSignal): Promise<Alerts> {
+  return getJson('/api/admin/alerts', readAlerts, signal);
+}
+
+/**
+ * Puts back the newest version of the file that the admin key sealed, so that every Kiler takes it (M4.16c), and answers
+ * with the version of the sealed file on the shared folder after it.
+ */
+export function putBack(of: PutBackFile): Promise<number> {
+  const path =
+    of.file === 'template'
+      ? `/api/admin/templates/${encodeURIComponent(of.id)}/put-back`
+      : `/api/admin/${of.file}/put-back`;
+  return requestJson('POST', path, undefined, readPutBack);
+}
+
+/**
  * The views of the secrets of the top level with `from` <= `at` < `to`, the newest first (M6.18): both times in UTC, as
  * `toISOString()` gives them. It reads the shared folder, so it is refused offline.
  */
@@ -1017,6 +1110,107 @@ function readLevels(body: unknown): LevelName[] {
   }
 
   throw new TypeError('Not an answer of the levels.');
+}
+
+/**
+ * A mark, with each member of its type, and the member that its reason carries: a mark that lacks it, such as an
+ * `ownerNotAllowed` without the owner, does not fit, so the page never says less than Kiler meant.
+ */
+function readMark(body: unknown): Mark {
+  if (isObject(body)) {
+    const { reason, owner, outside, lastGood, invalid } = body;
+    const known = markReasons.find((name) => name === reason);
+    const how = outsideReasons.find((name) => name === outside);
+    if (
+      known !== undefined &&
+      isTextOrNull(owner) &&
+      (outside === null || how !== undefined) &&
+      (lastGood === null || isWholeNumber(lastGood)) &&
+      isTextOrNull(invalid)
+    ) {
+      switch (known) {
+        case 'invalid':
+          if (invalid !== null) {
+            return { reason: known, invalid };
+          }
+
+          break;
+        case 'notSealed':
+        case 'olderSealed':
+        case 'ownerUnknown':
+          return { reason: known };
+        case 'ownerNotAllowed':
+        case 'ownerNotEditor':
+          if (owner !== null && owner !== '') {
+            return { reason: known, owner };
+          }
+
+          break;
+        case 'changedOutside':
+          if (how !== undefined) {
+            return { reason: known, outside: how, lastGood: lastGood as number | null };
+          }
+
+          break;
+      }
+    }
+  }
+
+  throw new TypeError('Not a mark.');
+}
+
+function readSealedVersion(body: unknown): SealedVersion | null {
+  if (body === null) {
+    return null;
+  }
+
+  if (isObject(body) && isWholeNumber(body.version) && typeof body.onShare === 'boolean') {
+    return { version: body.version, onShare: body.onShare };
+  }
+
+  throw new TypeError('Not a sealed version.');
+}
+
+/** An alert, whose `id` is there for every kind of file but `levels` and `settings`, as the page links to it. */
+function readAlert(body: unknown): Alert {
+  if (isObject(body)) {
+    const { file, id, inTrash, name } = body;
+    const kind = markedFiles.find((value) => value === file);
+    const ofTeam = kind === 'levels' || kind === 'settings';
+    if (
+      kind !== undefined &&
+      (ofTeam ? id === null : typeof id === 'string' && id !== '') &&
+      typeof inTrash === 'boolean' &&
+      isTextOrNull(name)
+    ) {
+      return {
+        file: kind,
+        id: id as string | null,
+        inTrash,
+        name,
+        sealed: readSealedVersion(body.sealed),
+        marks: readList(body.marks, readMark),
+      };
+    }
+  }
+
+  throw new TypeError('Not an alert.');
+}
+
+function readAlerts(body: unknown): Alerts {
+  if (isObject(body) && isWholeNumber(body.count)) {
+    return { alerts: readList(body.alerts, readAlert), count: body.count };
+  }
+
+  throw new TypeError('Not an answer of /api/admin/alerts.');
+}
+
+function readPutBack(body: unknown): number {
+  if (isObject(body) && isWholeNumber(body.version)) {
+    return body.version;
+  }
+
+  throw new TypeError('Not an answer of a put back.');
 }
 
 function readAuditEntry(body: unknown): AuditEntry {

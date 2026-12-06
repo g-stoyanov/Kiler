@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router';
-import { getHealth, lockSession, type Session } from './api.ts';
+import { Alerts } from './Alerts.tsx';
+import { alertCount, useAlertCount } from './alerts.ts';
+import { getAlerts, getHealth, lockSession, type Session } from './api.ts';
 import { Audit } from './Audit.tsx';
 import { Browse } from './Browse.tsx';
 import { ChangePassword } from './ChangePassword.tsx';
-import { changes } from './changes.ts';
+import { changes, useChanges } from './changes.ts';
 import { connectEvents } from './connection.ts';
 import { DataGate } from './DataGate.tsx';
 import type { ConnectionState } from './events.ts';
@@ -202,10 +204,41 @@ function HeaderLinks({ view }: { view: SessionView }) {
           <Link to="/levels">{texts.admin.levels}</Link>
           <Link to="/audit">{texts.admin.audit}</Link>
           <Link to="/stashes">{texts.admin.stashes}</Link>
+          <AlertsLink />
         </>
       )}
     </nav>
   );
+}
+
+/**
+ * "Alerts (n)" (M4.19a): the number of the files that an admin should look at, read when the link shows and at each
+ * `changed` event, never on a timer, as the read is activity for the automatic lock unless it follows the event (M4.18a
+ * security review). The Alerts screen sets the number at its own reads too. A read that fails shows the link without a
+ * number, and the number goes with the link, so the next admin of this page does not start from it.
+ */
+function AlertsLink() {
+  const changed = useChanges();
+  const count = useAlertCount();
+  useEffect(() => {
+    const abort = new AbortController();
+    getAlerts(abort.signal).then(
+      (answer) => {
+        if (!abort.signal.aborted) {
+          alertCount.set(answer.count);
+        }
+      },
+      () => {
+        if (!abort.signal.aborted) {
+          alertCount.set(undefined);
+        }
+      },
+    );
+    return () => abort.abort();
+  }, [changed]);
+  useEffect(() => () => alertCount.set(undefined), []);
+
+  return <Link to="/alerts">{texts.alerts.link(count)}</Link>;
 }
 
 function ThemeSwitch() {
@@ -351,6 +384,14 @@ function AppRoutes({ session, locked }: { session: Session; locked: boolean }) {
           element={
             <AdminOnly session={session}>
               <Stashes />
+            </AdminOnly>
+          }
+        />
+        <Route
+          path="alerts"
+          element={
+            <AdminOnly session={session}>
+              <Alerts />
             </AdminOnly>
           }
         />

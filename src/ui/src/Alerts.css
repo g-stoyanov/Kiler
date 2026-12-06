@@ -1,0 +1,26 @@
+/* The Alerts screen (Alerts.tsx). The file is a header of its row, in the weight of a cell, with what it holds below. */
+.alerts-table th[scope='row'] {
+  font-weight: normal;
+  color: var(--color-text);
+}
+
+.alerts-file {
+  display: block;
+  font-weight: 600;
+}
+
+.alerts-about {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.alerts-reasons {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+/* In a narrow window the buttons wrap as a whole, rather than break inside a word. */
+.alerts-table .button,
+.alerts-table button {
+  white-space: nowrap;
+}

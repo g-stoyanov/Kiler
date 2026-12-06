@@ -1,6 +1,7 @@
 import {
   ApiError,
   levelsChanged,
+  levelsNotSealed,
   type AdminLevel,
   type AdminUser,
   type AdminUserAnswer,
@@ -33,6 +34,16 @@ export function afterAdminRefusal(error: unknown): AfterAdminRefusal {
     default:
       return 'stay';
   }
+}
+
+/**
+ * Whether a refused rename of a level leads to the put back of the Alerts screen (M4.19a): its 409 while `levels.json` in
+ * the shared folder is not the version that an admin sealed last, which has that way out since M4.16c.
+ */
+export function leadsToPutBack(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.kind === 'refused' && error.status === 409 && error.message === levelsNotSealed
+  );
 }
 
 /** "2 · Team": the number and the name of a level, as the screens show it. */

@@ -6,6 +6,7 @@ import {
   hasAdminProblems,
   isSealedAdmin,
   keysGiven,
+  leadsToPutBack,
   levelChoices,
   levelLabel,
   newUserForm,
@@ -16,7 +17,7 @@ import {
   type NewUserForm,
   type UsersState,
 } from './admin.ts';
-import { ApiError, levelsChanged, type AdminLevel, type AdminUser, type AdminUsers } from './api.ts';
+import { ApiError, levelsChanged, levelsNotSealed, type AdminLevel, type AdminUser, type AdminUsers } from './api.ts';
 import { texts } from './texts.ts';
 
 const levels: AdminLevel[] = [
@@ -63,6 +64,21 @@ describe('afterAdminRefusal', () => {
     ['an error that is not from a request', new Error('internal'), 'stay'],
   ])('after %s: %s', (_, error, after) => {
     expect(afterAdminRefusal(error)).toBe(after);
+  });
+});
+
+describe('leadsToPutBack (M4.19a)', () => {
+  it('leads a rename refused while levels.json is not the sealed version to the put back', () => {
+    expect(leadsToPutBack(refused(409, levelsNotSealed))).toBe(true);
+  });
+
+  it.each([
+    ['another 409', refused(409, 'The file has changed meanwhile. Read it again and try once more.')],
+    ['the sentence with another status', refused(400, levelsNotSealed)],
+    ['the sentence of another kind of error', new ApiError('invalid', levelsNotSealed, 409)],
+    ['an error that is not from a request', new Error(levelsNotSealed)],
+  ])('does not lead %s there', (_, error) => {
+    expect(leadsToPutBack(error)).toBe(false);
   });
 });
 
