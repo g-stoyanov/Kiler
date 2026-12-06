@@ -45,7 +45,7 @@ public sealed class AlertsApiTests : IDisposable
     [InlineData(MadeUpKiler.User, true)]
     public async Task TheAlerts_GiveEachMarkedFile_WithItsMarks_AndTheUsersListGivesTheMarksOfEach(string? owner, bool known)
     {
-        var owners = new Owners(owner, known);
+        var owners = new FakeOwners(owner, known);
         await using var server = await StartWithLevelsDamagedAsync(owners);
         using var client = await SignedInAsync(server);
 
@@ -100,7 +100,7 @@ public sealed class AlertsApiTests : IDisposable
     [Fact]
     public async Task AnAdminAction_AnswersWithTheMarksOfTheUserFile_WhichThisKilerHasJustWritten()
     {
-        await using var server = await StartWithLevelsDamagedAsync(new Owners(MadeUpKiler.User, known: true));
+        await using var server = await StartWithLevelsDamagedAsync(new FakeOwners(MadeUpKiler.User, known: true));
         using var client = await SignedInAsync(server);
 
         using var response = await SendAsync(client, HttpMethod.Put, $"/api/admin/users/{MadeUpKiler.Raised}/level", new JsonObject { ["level"] = 1 });
@@ -179,13 +179,5 @@ public sealed class AlertsApiTests : IDisposable
         }
 
         return server;
-    }
-
-    /// <summary>The accounts of the owners: every owner is <paramref name="account"/>, as every file of a test has the owner that runs it; none while not <paramref name="known"/>.</summary>
-    private sealed class Owners(string? account, bool known) : IOwnerAccounts
-    {
-        public bool Known => known;
-
-        public string? AccountOf(string? owner) => known && owner is not null ? account : null;
     }
 }

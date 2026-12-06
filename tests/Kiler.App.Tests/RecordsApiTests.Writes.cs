@@ -71,7 +71,7 @@ public sealed partial class RecordsApiTests
             + "{\"key\":\"user\",\"level\":1,\"kind\":\"value\",\"value\":\"bill_app\",\"levelName\":null},"
             + "{\"key\":\"password\",\"level\":1,\"kind\":\"secret\",\"value\":null,\"levelName\":null}],"
             + $"\"createdBy\":{{\"account\":\"demo.editor\",\"name\":\"Demo demo.editor\"}},\"createdAt\":\"{Now}\","
-            + $"\"updatedBy\":{{\"account\":\"demo.editor\",\"name\":\"Demo demo.editor\"}},\"updatedAt\":\"{Now}\"}}",
+            + $"\"updatedBy\":{{\"account\":\"demo.editor\",\"name\":\"Demo demo.editor\"}},\"updatedAt\":\"{Now}\",\"marks\":null}}",
             text);
         Assert.True(!text.Contains(NewSecret, StringComparison.Ordinal), "The answer gives the secret value.");
 
@@ -106,7 +106,7 @@ public sealed partial class RecordsApiTests
         Assert.Equal(
             "{\"id\":\"k3x9q2mf\",\"template\":\"db\",\"version\":2,\"name\":\"Payments prod database\",\"tags\":[\"payments\"],\"levels\":[1,2],"
             + "\"createdBy\":{\"account\":\"demo.admin\",\"name\":\"Demo demo.admin\"},\"createdAt\":\"2026-09-30T08:10:00Z\","
-            + $"\"updatedBy\":{{\"account\":\"demo.admin\",\"name\":\"Demo demo.admin\"}},\"updatedAt\":\"{Now}\"}}",
+            + $"\"updatedBy\":{{\"account\":\"demo.admin\",\"name\":\"Demo demo.admin\"}},\"updatedAt\":\"{Now}\",\"marks\":[]}}",
             answer.ToJsonString());
         Assert.True(await SecretAsync(client, MadeUpKiler.Database) == MadeUpKiler.SecretValue, "The secret left out is not kept.");
 

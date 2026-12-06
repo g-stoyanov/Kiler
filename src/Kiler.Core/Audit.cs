@@ -17,7 +17,15 @@ public enum SecretUse
 /// A view of a secret in the audit (M6.18, design 12): when, in UTC, who, the record with its name at that moment, the field,
 /// show or copy, and the level of the field in the record.
 /// </summary>
-public sealed record AuditEntry(DateTime At, string Account, string Record, string Name, string Field, SecretUse Use, int Level);
+public sealed record AuditEntry(DateTime At, string Account, string Record, string Name, string Field, SecretUse Use, int Level)
+{
+    /// <summary>
+    /// The owner of the file that <see cref="Audit.Read"/> took the line from, a SID string (<see cref="AuditFile.Owner"/>), for
+    /// the mark of an admin (M4.18b, <see cref="Marks.OfAudit"/>); <c>null</c> when it cannot be read, and in a line that Kiler
+    /// writes, which has none.
+    /// </summary>
+    public string? Owner { get; init; }
+}
 
 /// <summary>
 /// The entries of a span of the audit, the newest first, and <see cref="Skipped"/>: the lines that do not fit, and each file
@@ -159,7 +167,7 @@ public static class Audit
                 }
                 else if (entry.At >= from && entry.At < to)
                 {
-                    entries.Add(entry);
+                    entries.Add(entry with { Owner = file.Owner });
                 }
             }
         }

@@ -19,6 +19,7 @@ public sealed class MarksTests : IDisposable
     private const string Admin = "demo.admin";
     private const string Reader = "demo.reader";
     private const string Other = "demo.other";
+    private const string Editor = "demo.editor";
 
     /// <summary>Made-up SID strings of the owners, which <see cref="FakeOwners"/> makes accounts.</summary>
     private const string AdminSid = "S-1-5-21-1-2-3-1001";
@@ -26,6 +27,7 @@ public sealed class MarksTests : IDisposable
     private const string OtherSid = "S-1-5-21-1-2-3-1003";
     private const string ForgedSid = "S-1-5-21-1-2-3-1004";
     private const string SelfmadeSid = "S-1-5-21-1-2-3-1005";
+    private const string EditorSid = "S-1-5-21-1-2-3-1006";
 
     /// <summary>A group, <c>BUILTIN\Administrators</c>, which gives no account.</summary>
     private const string GroupSid = "S-1-5-32-544";
@@ -284,7 +286,8 @@ public sealed class MarksTests : IDisposable
 
     /// <summary>
     /// A stash edited in place, a record damaged and a record in the trash edited in place are alerts with their change outside
-    /// Kiler, in the order of the kinds, a file before its copy in the trash, with the names that the set reads.
+    /// Kiler, in the order of the kinds, a file before its copy in the trash, with the names that the set reads; the damaged
+    /// record is also invalid, first (M4.18b), and the record page gives the marks of the alert.
     /// </summary>
     [Fact]
     public void TheStashesAndTheRecords_ChangedOutsideKiler_AreAlerts_InTheirOrder_WithTheirNames()
@@ -304,7 +307,9 @@ public sealed class MarksTests : IDisposable
         using var current = new CurrentSession();
         using var records = new Records(Copy, team, current);
 
-        var alerts = MarksOf(team, admin).Alerts(records.Read(admin));
+        var set = records.Read(admin);
+        var marks = MarksOf(team, admin);
+        var alerts = marks.Alerts(set);
 
         (MarkedFile, string?, bool, string?, OutsideReason)[] expected =
         [
@@ -312,8 +317,103 @@ public sealed class MarksTests : IDisposable
             (MarkedFile.Record, RecordId, false, null, OutsideReason.Damaged),
             (MarkedFile.Record, TrashedId, true, "Old database", OutsideReason.EditedInPlace),
         ];
-        Assert.Equal(expected, alerts.Select(alert => (alert.File, alert.Id, alert.InTrash, alert.Name, Assert.Single(alert.Marks).Outside!.Value)));
-        Assert.All(alerts, alert => Assert.Equal((1, (SealedVersion?)null), (alert.Marks[0].LastGood!.Value, alert.Sealed)));
+        Assert.Equal(expected, alerts.Select(alert => (alert.File, alert.Id, alert.InTrash, alert.Name, alert.Marks[^1].Outside!.Value)));
+        Assert.All(alerts, alert => Assert.Equal((1, (SealedVersion?)null), (alert.Marks[^1].LastGood!.Value, alert.Sealed)));
+        Assert.Equal([1, 2, 1], alerts.Select(alert => alert.Marks.Length));
+        Assert.Equal(new Mark(MarkReason.Invalid, Invalid: set.Records[RecordId].File.Invalid), alerts[1].Marks[0]);
+        AssertMarks(marks.OfRecord(RecordId, set.Records[RecordId]), [.. alerts[1].Marks]);
+    }
+
+    /// <summary>
+    /// A record or a stash is marked for its owner (M4.18b): one who is not its <c>updatedBy</c> and not an admin now, and,
+    /// each a mark of its own, one who is not an editor now, whose user file has no <c>canEdit</c> that the admin key sealed;
+    /// an owner that gives no account is unknown. An admin's write back and an editor's own write are not marked. A file that
+    /// does not fit is invalid, with no mark for its author, which cannot be read; a record in the trash is marked as one in
+    /// its folder. The record page gives the marks of the alert. Without the owners, only the invalid file is marked.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheRecordsAndTheStashes_AreMarkedForAnOwnerWhoIsNotTheirAuthor_OrNotAnEditorNow_AndOneThatDoesNotFitIsInvalid(bool known)
+    {
+        var team = SealedTeam();
+        AddUser(team, Editor, EditorSid, _kiler.User(Editor, level: 1, canEdit: true, seal: true).ToContent());
+        AddUser(team, "demo.selfmade", SelfmadeSid, _kiler.User("demo.selfmade", level: 1, canEdit: true).ToContent());
+        Load(StashFile.KeyOf(StashId), AdminSid, new StashFile(StashId, "Payments", AuthorsOf(Editor)).ToContent());
+        Load(StashFile.KeyOf("b2c3d4e5"), SelfmadeSid, new StashFile("b2c3d4e5", "Reports", AuthorsOf("demo.selfmade")).ToContent());
+        Load(RecordFile.KeyOf(RecordId), EditorSid, Record(RecordId, "By the editor", Editor).ToContent());
+        Load(RecordFile.KeyOf("p5q6r7s8"), EditorSid, Record("p5q6r7s8", "By the editor for the admin", Admin).ToContent());
+        Load(RecordFile.KeyOf("q6r7s8t9"), ReaderSid, Record("q6r7s8t9", "By the reader", Reader).ToContent());
+        Load(RecordFile.KeyOf("r7s8t9v0"), ReaderSid, Record("r7s8t9v0", "By the reader for the admin", Admin).ToContent());
+        Load(RecordFile.KeyOf("s8t9v0w1"), GroupSid, Record("s8t9v0w1", "By a group", Admin).ToContent());
+        var misfit = Record("t9v0w1x2", "Without a name", Admin).ToContent();
+        Assert.True(misfit["public"]!.AsObject().Remove("name"), "The record has no name to take out.");
+        Load(RecordFile.KeyOf("t9v0w1x2"), ReaderSid, misfit);
+        Load(RecordFile.KeyOf("v0w1x2y3"), AdminSid, Record("v0w1x2y3", "Written back by the admin", Reader).ToContent());
+        _layer.Owner = ReaderSid;
+        Create(RecordFile.KeyOf(TrashedId), Record(TrashedId, "Deleted by the reader", Admin).ToContent());
+        Assert.Equal(WriteOutcome.Deleted, _data.Copy.Delete(RecordFile.KeyOf(TrashedId), 1).Outcome);
+        Copy.Load();
+        using var admin = SignInAs(team.Files, Admin);
+        using var current = new CurrentSession();
+        using var records = new Records(Copy, team, current);
+        var set = records.Read(admin);
+        _owners.Known = known;
+
+        var marks = MarksOf(team, admin);
+        var alerts = marks.Alerts(set).Where(alert => alert.File is MarkedFile.Stash or MarkedFile.Record).ToList();
+
+        var invalid = new Mark(MarkReason.Invalid, Invalid: set.Records["t9v0w1x2"].File.Invalid);
+        Assert.NotNull(invalid.Invalid);
+        (MarkedFile, string, bool, Mark[])[] expected = known
+            ?
+            [
+                (MarkedFile.Stash, "b2c3d4e5", false, [new(MarkReason.OwnerNotEditor, Owner: "demo.selfmade")]),
+                (MarkedFile.Record, TrashedId, true, [new(MarkReason.OwnerNotAllowed, Owner: Reader), new(MarkReason.OwnerNotEditor, Owner: Reader)]),
+                (MarkedFile.Record, "p5q6r7s8", false, [new(MarkReason.OwnerNotAllowed, Owner: Editor)]),
+                (MarkedFile.Record, "q6r7s8t9", false, [new(MarkReason.OwnerNotEditor, Owner: Reader)]),
+                (MarkedFile.Record, "r7s8t9v0", false, [new(MarkReason.OwnerNotAllowed, Owner: Reader), new(MarkReason.OwnerNotEditor, Owner: Reader)]),
+                (MarkedFile.Record, "s8t9v0w1", false, [new(MarkReason.OwnerUnknown)]),
+                (MarkedFile.Record, "t9v0w1x2", false, [invalid, new(MarkReason.OwnerNotEditor, Owner: Reader)]),
+            ]
+            : [(MarkedFile.Record, "t9v0w1x2", false, [invalid])];
+        Assert.Equal(
+            expected.Select(alert => (alert.Item1, alert.Item2, alert.Item3, string.Join("; ", alert.Item4.Select(mark => mark.ToString())))),
+            alerts.Select(alert => (alert.File, alert.Id!, alert.InTrash, string.Join("; ", alert.Marks.Select(mark => mark.ToString())))));
+        string?[] names = known ? ["Reports", "Deleted by the reader", "By the editor for the admin", "By the reader", "By the reader for the admin", "By a group", null] : [null];
+        Assert.Equal(names, alerts.Select(alert => alert.Name));
+        foreach (var (id, view) in set.Records.Where(pair => pair.Value.File.IsValid))
+        {
+            AssertMarks(marks.OfRecord(id, view), [.. alerts.SingleOrDefault(alert => alert.Id == id && !alert.InTrash)?.Marks ?? []]);
+        }
+    }
+
+    /// <summary>
+    /// An entry of the audit is marked when the owner of its file is not its account (M4.18b), an admin too, named, as only the
+    /// Kiler of that account appends to it; and when the owner gives no account or cannot be read. <see cref="Audit.Read"/>
+    /// gives the owner of the file with each entry. Without the owners, no mark.
+    /// </summary>
+    [Theory]
+    [InlineData(ReaderSid, true, null, null)]
+    [InlineData(OtherSid, true, MarkReason.OwnerNotAllowed, Other)]
+    [InlineData(AdminSid, true, MarkReason.OwnerNotAllowed, Admin)]
+    [InlineData(GroupSid, true, MarkReason.OwnerUnknown, null)]
+    [InlineData(null, true, MarkReason.OwnerUnknown, null)]
+    [InlineData(OtherSid, false, null, null)]
+    public void AnEntryOfTheAudit_IsMarked_WhenTheOwnerOfItsFileIsNotItsAccount(string? owner, bool known, MarkReason? reason, string? named)
+    {
+        var team = SealedTeam();
+        using var admin = SignInAs(team.Files, Admin);
+        var at = new DateTime(2026, 10, 31, 10, 0, 0, DateTimeKind.Utc);
+        var line = Audit.LineOf(new AuditEntry(at, Reader, RecordId, "Payments database", "password", SecretUse.Show, 3));
+        Assert.Equal(WriteOutcome.Written, Copy.AppendAudit(DateOnly.FromDateTime(at), Reader, line));
+        _layer.Owner = owner;
+        _owners.Known = known;
+
+        var entry = Assert.Single(Audit.Read(Copy, at.Date, at.Date.AddDays(1)).Entries);
+
+        Assert.Equal((Reader, owner), (entry.Account, entry.Owner));
+        AssertMarks(MarksOf(team, admin).OfAudit(entry), reason is { } expected ? [new Mark(expected, Owner: named)] : []);
     }
 
     public static TheoryData<Part, Change> EachChange()
@@ -346,8 +446,16 @@ public sealed class MarksTests : IDisposable
         return session;
     }
 
-    private static RecordFile Record(string id, string name) =>
-        new(id, "db", Authors, [StashId], name, [], new Dictionary<string, FieldValue>(), new Dictionary<int, string>(), new Dictionary<int, IReadOnlyList<string>>());
+    private static RecordFile Record(string id, string name) => Record(id, name, Authors);
+
+    /// <summary>A record whose <c>updatedBy</c> is <paramref name="updatedBy"/>.</summary>
+    private static RecordFile Record(string id, string name, string updatedBy) => Record(id, name, AuthorsOf(updatedBy));
+
+    private static RecordFile Record(string id, string name, Authorship authors) =>
+        new(id, "db", authors, [StashId], name, [], new Dictionary<string, FieldValue>(), new Dictionary<int, string>(), new Dictionary<int, IReadOnlyList<string>>());
+
+    /// <summary>The authors of a record or a stash that the admin created and <paramref name="updatedBy"/> changed last.</summary>
+    private static Authorship AuthorsOf(string updatedBy) => new(Admin, Authors.CreatedAt, updatedBy, Authors.UpdatedAt);
 
     private static MarkedFile FileOf(Part part) => part switch
     {
@@ -424,6 +532,14 @@ public sealed class MarksTests : IDisposable
     }
 
     private void Create(DocumentKey key, JsonObject content) => Assert.Equal(WriteOutcome.Written, _data.Copy.Create(key, content).Outcome);
+
+    /// <summary>A file that <paramref name="owner"/> wrote, which the copy of the team loads, as the records read it from the copy.</summary>
+    private void Load(DocumentKey key, string? owner, JsonObject content)
+    {
+        _layer.Owner = owner;
+        Create(key, content);
+        Copy.Load();
+    }
 
     /// <summary>The marks of <paramref name="admin"/> over the files of <paramref name="team"/> and the changes that the copy lists.</summary>
     private Marks MarksOf(Team team, Session admin) =>
@@ -535,6 +651,7 @@ public sealed class MarksTests : IDisposable
             OtherSid => Other,
             ForgedSid => "demo.forged",
             SelfmadeSid => "demo.selfmade",
+            EditorSid => Editor,
             _ => null,
         };
     }

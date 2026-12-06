@@ -139,7 +139,8 @@ The answer of `GET /api/records/{id}` and of the writes: the list item without i
   "createdBy": { "account": "demo.admin", "name": "Demo Admin" },
   "createdAt": "2026-09-30T08:10:00Z",
   "updatedBy": { "account": "demo.editor", "name": "Demo Editor" },
-  "updatedAt": "2026-10-21T11:32:00Z"
+  "updatedAt": "2026-10-21T11:32:00Z",
+  "marks": null
 }
 ```
 
@@ -147,6 +148,7 @@ The answer of `GET /api/records/{id}` and of the writes: the list item without i
 - `fields`: every field of the template, in its order. A field in the file that the template does not have is not shown.
 - A record whose template is missing or does not fit has only its header. Its `fields` is `[]`, as Kiler cannot tell which of its fields is a `secret`. The search does not look into its fields, and an edit is refused (409). It can be deleted.
 - A record whose template has no version that an admin sealed is read with the template on the shared folder ("Template"), but an edit is refused (409). It can be deleted and restored, as these read no template.
+- `marks`: for an admin, the marks of the record by its owner ("Mark", M4.18b): `ownerNotAllowed`, `ownerNotEditor` and `ownerUnknown`, `[]` without any; `null` for another session. Its change outside Kiler is only in `GET /api/admin/alerts`, as reading it waits for a load of the shared folder under way, up to about 60 s while the file server does not answer (the M4.18b security review). Every answer with a record has it: the writes, the restores and the `current` of a conflict. A record that this Kiler has just written has no mark by its owner until the next load reads it back.
 
 ### Trash item
 
@@ -199,21 +201,22 @@ The 409 of a write over an older version:
 
 ### Mark
 
-A reason why an admin should look at a file (M4.18a, `tasks/M4.md`, "The marks"), given to an admin session only:
+A reason why an admin should look at a file or an entry of the audit (M4.18a and M4.18b, `tasks/M4.md`, "The marks"), given to an admin session only:
 
 ```json
 { "reason": "ownerNotAllowed", "owner": "demo.user", "outside": null, "lastGood": null, "invalid": null }
 ```
 
 - `reason`:
-  - `invalid`: the file on the shared folder is damaged or does not fit its model, and `invalid` says why (a JSON field or the damage, never a value of the file), as the users list says it. Its seal cannot be checked, so it is not also `notSealed`.
+  - `invalid`: the file on the shared folder is damaged or does not fit its model, and `invalid` says why (a JSON field or the damage, never a value of the file), as the users list says it. Its seal cannot be checked, so it is not also `notSealed`. A record or a stash so is left out of every list and is 404 as a record, so only the alerts show it (decided by the user in M4.18b); its `updatedBy` cannot be read, so it has no `ownerNotAllowed`.
   - `notSealed`: the file fits, but the admin key did not seal it: the rights of a user file, or the whole of a `levels.json`, `settings.json` or template, were written by someone else. A write back of an admin keeps the mark when the bytes written back were not sealed (M4.16c).
   - `olderSealed`: a `levels.json`, `settings.json` or template whose seal verifies, while the local copy keeps a newer sealed version, which Kiler takes: an older sealed version copied back from `history\` (M4.16).
-  - `ownerNotAllowed`: the owner of the file, `owner`, is not an admin now, one whose user file the admin key sealed with `isAdmin`; for a user file, not its user either. Kiler cannot tell when a right was taken, so the page says that the owner is not an admin now (decided by the user in M4.18).
+  - `ownerNotAllowed`: the owner of the file, `owner`, is not an admin now, one whose user file the admin key sealed with `isAdmin`; for a user file, not its user either; for a record or a stash, not its `updatedBy` either. Kiler cannot tell when a right was taken, so the page says that the owner is not an admin now (decided by the user in M4.18). For an entry of the audit, the owner of its file is not its account, an admin too, as only the Kiler of that account appends to it: the owner is whoever made the file, as the appends keep it, so `owner` names who made it (M4.17, M4.18b).
+  - `ownerNotEditor`: the owner of a record or a stash, `owner`, is not an admin now and has no `canEdit` that the admin key sealed: a reader wrote it, or the right was taken after the write, which Kiler cannot tell apart, so the page says that the owner is not an editor now (M4.18b). An owner who is neither its `updatedBy` nor an editor gets both marks, as each says another thing (decided by the user in M4.18b).
   - `ownerUnknown`: the owner of the file cannot be read, or is not a user's account (a group, a system account, a computer, a deleted account; M4.17).
   - `changedOutside`: the local copy reports the file changed outside Kiler (`DataCopy.ToRestore`), and keeps its last good bytes, at the version `lastGood`, for a restore: `outside` is `gone` (deleted otherwise than to the trash), `damaged`, `editedInPlace` or `outOfOrder` (a version that is not after the last good one, such as a file copied back by hand). A file gone is reported some 30 s after it went.
 - `owner`, `outside`, `lastGood` and `invalid` are `null` where they do not apply.
-- The marks by the owner come only from a Kiler that knows the owners: a start with `--account` has none, as the demo and the tests run every user under one Windows account; the marks by the seal and the changes outside Kiler stay. A file that this Kiler wrote has none until the next load reads its owner back, within about 10 s; one that it wrote back (the put back), until Kiler reads its files again or the file changes, as its owner is the admin, who is not marked for it anyway. A file whose owner is an admin now is not marked for its author: a write back of an admin has the admin as its owner.
+- The marks by the owner come only from a Kiler that knows the owners: a start with `--account` has none, as the demo and the tests run every user under one Windows account; the marks by the seal and the changes outside Kiler stay. A file that this Kiler wrote has none until the next load reads its owner back, within about 10 s; one that it wrote back (the put back), until Kiler reads its files again or the file changes, as its owner is the admin, who is not marked for it anyway. A file whose owner is an admin now is not marked for its author, nor as written by one who is not an editor: a write back of an admin has the admin as its owner, and an admin without `canEdit` still writes the stashes.
 
 ## Levels of a field
 
@@ -469,11 +472,12 @@ Makes an old version the current one again:
 The views of the secrets of the top level (M6.18; the screen is M6.19), read from the shared folder at each request:
 
 ```json
-{ "entries": [ { "at": "2026-10-31T10:00:00Z", "account": "demo.admin", "record": "k3x9q2mf", "name": "Payments production database", "field": "password", "use": "show", "level": 3 } ], "skipped": 0 }
+{ "entries": [ { "at": "2026-10-31T10:00:00Z", "account": "demo.admin", "record": "k3x9q2mf", "name": "Payments production database", "field": "password", "use": "show", "level": 3, "marks": [] } ], "skipped": 0 }
 ```
 
 - `from` and `to` are times in UTC as Kiler writes its dates, with `Z` and up to seven digits of a second, such as `2026-10-30T22:00:00Z` or `2026-10-30T22:00:00.000Z`, as `toISOString()` gives it. The entries are those with `from` ≤ `at` < `to`, the newest first; a local day is the span from its start to the start of the next, in UTC.
 - An entry comes from a line in the file of its account and the folder of its UTC date, as Kiler writes it; `account` is that of the file.
+- `marks`: the marks by the owner of the file of the entry ("Mark", M4.18b): `ownerNotAllowed`, naming who made the file, when it is not `account`, and `ownerUnknown`; `[]` without any, and always with `--account`.
 - `skipped`: the lines that do not fit (not JSON, a member missing or of another type, another account or date than its file, a `record` that is not an id, a `use` other than `show` and `copy`, a `level` outside 1 to 9), and each file or folder of the audit that could not be read whole, once, as its number of lines is not known: a link, one that cannot be opened or listed, a file over 1 MiB (its first MiB is read), or one over the budget of a read (storage.md, "The audit").
 - 400: a `from` or `to` that is missing, given more than once or not such a time ("from and to are times in UTC, such as 2026-10-31T00:00:00Z."), a `to` that is not after `from` ("to is not after from.") or is more than 31 days after it ("to is more than 31 days after from."), and a `to` after `9999-12-31T00:00:00Z` ("to is after the last date that Kiler reads.").
 - 409: no data (`SessionApi.NoData`), and offline or a shared folder that refuses the read: "The audit cannot be read from the shared folder now. Try again once it can be reached." (`AuditApi.NotRead`).
@@ -548,7 +552,7 @@ The files that an admin should look at, each with its marks ("Mark"; M4.18a, the
 - `name`: the display name of a user, the name of a template, a stash or a record as the admin reads it, else `null` (a file that does not fit or is gone).
 - `sealed`, for `levels`, `settings` and `template` only, else `null`: the newest version that the admin key sealed, on the shared folder or in the local copy, which Kiler takes ("A seal that fails" in `tasks/M4.md`), and whether it is the file on the shared folder; `null` also when there is none, so Kiler takes the file as it is: no sign-in for `levels.json`, 30 minutes of the automatic lock for `settings.json`, and a template whose records are read but which no new record or edit takes. While `onShare` is `false`, Kiler runs from the version that its local copy keeps, and the put back writes it to the shared folder ("`POST /api/admin/levels/put-back`" below).
 - A file is here when it has a mark, or when Kiler takes a sealed version that is not on the shared folder (`onShare` `false`), as a `levels.json` gone from the shared folder before the copy has reported it. `count` is the number of the files.
-- Only the documents of the data folder and its trash; those of the private folders come with item 4. A record and a stash have only `changedOutside` here until M4.18b adds their marks by the owner.
+- Only the documents of the data folder and its trash; those of the private folders come with item 4. A record and a stash, those of the trash too, have `invalid`, their marks by the owner (`ownerNotAllowed`, `ownerNotEditor`, `ownerUnknown`) and `changedOutside` (M4.18b).
 - Offline the alerts come from the local copy, as every read.
 
 ### `GET /api/admin/users`

@@ -50,10 +50,33 @@ public sealed class AuditApiTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
             """{"entries":["""
-            + """{"at":"2026-10-31T10:00:02Z","account":"demo.admin","record":"k3x9q2mf","name":"Payments prod database","field":"password","use":"copy","level":2},"""
-            + """{"at":"2026-10-31T10:00:00Z","account":"demo.admin","record":"k3x9q2mf","name":"Payments prod database","field":"password","use":"show","level":2}"""
+            + """{"at":"2026-10-31T10:00:02Z","account":"demo.admin","record":"k3x9q2mf","name":"Payments prod database","field":"password","use":"copy","level":2,"marks":[]},"""
+            + """{"at":"2026-10-31T10:00:00Z","account":"demo.admin","record":"k3x9q2mf","name":"Payments prod database","field":"password","use":"show","level":2,"marks":[]}"""
             + """],"skipped":1}""",
             await response.Content.ReadAsStringAsync(Cancel));
+    }
+
+    /// <summary>
+    /// Each entry has the marks by the owner of its file (M4.18b, docs/api.md, "Mark"): every file of the test has the owner of
+    /// the account that runs it, made here one account; an owner that is not the account of the file names who made it, and one
+    /// that gives no account is unknown.
+    /// </summary>
+    [Theory]
+    [InlineData(MadeUpKiler.Admin, "")]
+    [InlineData(MadeUpKiler.User, "ownerNotAllowed:demo.user")]
+    [InlineData(null, "ownerUnknown:")]
+    public async Task EachEntry_HasTheMarksByTheOwnerOfItsFile(string? owner, string expected)
+    {
+        using var data = NewData(guestMode: false);
+        await using var server = await StartAsync(data, MadeUpKiler.Admin, new FakeOwners(owner, known: true));
+        using var client = await SignedInAsync(server);
+        await ShowAsync(client, "show");
+
+        using var response = await client.GetAsync(Day, Cancel);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var entry = Assert.Single(Assert.IsType<JsonObject>(JsonNode.Parse(await response.Content.ReadAsStringAsync(Cancel)))["entries"]!.AsArray())!;
+        Assert.Equal(expected, string.Join(",", entry["marks"]!.AsArray().Select(mark => $"{(string?)mark!["reason"]}:{(string?)mark["owner"]}")));
     }
 
     [Theory]
@@ -134,10 +157,14 @@ public sealed class AuditApiTests : IDisposable
         Assert.Equal(error, (string?)answer["error"]);
     }
 
-    /// <summary>Starts Kiler with the data, the account and the clock of the test, and waits until the copy is open.</summary>
-    private async Task<KilerServer> StartAsync(KilerData data, string account)
+    /// <summary>
+    /// Starts Kiler with the data, the account and the clock of the test, and waits until the copy is open. The owners of the
+    /// files are <paramref name="owners"/>, by default not known, so the entries have no marks.
+    /// </summary>
+    private async Task<KilerServer> StartAsync(KilerData data, string account, IOwnerAccounts? owners = null)
     {
-        var app = KilerHost.Build(new StartOptions { DataFolder = data.Folder }, data: data, account: new FakeAccount(account), time: _time);
+        var app = KilerHost.Build(
+            new StartOptions { DataFolder = data.Folder }, data: data, account: new FakeAccount(account), time: _time, owners: owners ?? FakeOwners.NotKnown);
         var server = await KilerServer.StartAsync(app, data.Folder);
         for (var waited = Stopwatch.StartNew(); data.State != DataState.Open; await Task.Delay(TimeSpan.FromMilliseconds(20), Cancel))
         {

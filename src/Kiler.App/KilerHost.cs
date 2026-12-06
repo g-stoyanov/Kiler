@@ -95,9 +95,9 @@ internal static class KilerHost
         PasswordApi.Map(app, sessions, data, account);
         AdminApi.Map(app, data, owners);
         AlertsApi.Map(app, data, owners);
-        AuditApi.Map(app, data);
+        AuditApi.Map(app, data, owners);
         TemplatesApi.Map(app, data);
-        RecordsApi.Map(app, data, time);
+        RecordsApi.Map(app, data, time, owners);
         StashesApi.Map(app, data, time);
         EventsApi.Map(app, heartbeat, sessions, data.Changes, times.PingInterval, time, app.Lifetime.ApplicationStopping);
         return app;

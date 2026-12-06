@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Kiler.App;
 
 /// <summary>A mark of a file as the page shows it (docs/api.md, "Mark"; <see cref="Mark"/>).</summary>
-/// <param name="Reason"><c>invalid</c>, <c>notSealed</c>, <c>olderSealed</c>, <c>ownerNotAllowed</c>, <c>ownerUnknown</c> or <c>changedOutside</c>.</param>
-/// <param name="Owner">The account of the owner of <c>ownerNotAllowed</c>.</param>
+/// <param name="Reason"><c>invalid</c>, <c>notSealed</c>, <c>olderSealed</c>, <c>ownerNotAllowed</c>, <c>ownerNotEditor</c>, <c>ownerUnknown</c> or <c>changedOutside</c>.</param>
+/// <param name="Owner">The account of the owner of <c>ownerNotAllowed</c> and <c>ownerNotEditor</c>.</param>
 /// <param name="Outside">How the file of <c>changedOutside</c> was changed: <c>gone</c>, <c>damaged</c>, <c>editedInPlace</c> or <c>outOfOrder</c>.</param>
 /// <param name="LastGood">The version of the last good bytes that the local copy keeps, for <c>changedOutside</c>.</param>
 /// <param name="Invalid">Why the file of <c>invalid</c> does not fit.</param>
@@ -23,6 +23,7 @@ internal sealed record MarkResponse(string Reason, string? Owner, string? Outsid
         MarkReason.NotSealed => "notSealed",
         MarkReason.OlderSealed => "olderSealed",
         MarkReason.OwnerNotAllowed => "ownerNotAllowed",
+        MarkReason.OwnerNotEditor => "ownerNotEditor",
         MarkReason.OwnerUnknown => "ownerUnknown",
         MarkReason.ChangedOutside => "changedOutside",
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "A mark of no name."),

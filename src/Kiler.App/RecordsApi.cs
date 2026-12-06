@@ -100,6 +100,7 @@ internal sealed record RecordsResponse(IReadOnlyList<ListItemResponse> Records, 
 /// <param name="CreatedAt">When, in UTC.</param>
 /// <param name="UpdatedBy">Who changed it last.</param>
 /// <param name="UpdatedAt">When, in UTC.</param>
+/// <param name="Marks">For an admin, the marks of the record (docs/api.md, "Mark"), empty without any; null for another session.</param>
 internal sealed record RecordResponse(
     string Id,
     string Template,
@@ -113,7 +114,8 @@ internal sealed record RecordResponse(
     AuthorResponse CreatedBy,
     DateTime CreatedAt,
     AuthorResponse UpdatedBy,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    IReadOnlyList<MarkResponse>? Marks);
 
 /// <param name="Field">The key of a <c>secret</c> of the record.</param>
 /// <param name="Use"><c>show</c> or <c>copy</c>, which the audit of the top level records (M6.18).</param>
@@ -247,27 +249,27 @@ internal static class RecordsApi
 
     private const string FieldPrefix = "field.";
 
-    public static void Map(IEndpointRouteBuilder endpoints, KilerData data, TimeProvider time)
+    public static void Map(IEndpointRouteBuilder endpoints, KilerData data, TimeProvider time, IOwnerAccounts owners)
     {
         endpoints.MapGet("/api/records", (HttpContext context) => List(context, data)).Needs(Need.Reader);
-        endpoints.MapGet("/api/records/{id}", (HttpContext context, string id) => Get(context, data, id)).Needs(Need.Reader);
+        endpoints.MapGet("/api/records/{id}", (HttpContext context, string id) => Get(context, data, id, owners)).Needs(Need.Reader);
         endpoints.MapPost("/api/records/{id}/secret", (HttpContext context, string id, SecretRequest request) => Secret(context, data, id, request, time))
             .Needs(Need.Reader);
         // The writes tell the other pages of this Kiler (M6.11).
-        endpoints.MapPost("/api/records", (HttpContext context, RecordRequest request) => Create(context, data, request, time)).Needs(Need.Editor).ChangesData();
-        endpoints.MapPut("/api/records/{id}", (HttpContext context, string id, RecordRequest request) => Edit(context, data, id, request, time))
+        endpoints.MapPost("/api/records", (HttpContext context, RecordRequest request) => Create(context, data, request, time, owners)).Needs(Need.Editor).ChangesData();
+        endpoints.MapPut("/api/records/{id}", (HttpContext context, string id, RecordRequest request) => Edit(context, data, id, request, time, owners))
             .Needs(Need.Editor)
             .ChangesData();
         endpoints.MapGet("/api/tags", (HttpContext context) => Tags(context, data)).Needs(Need.Reader);
-        endpoints.MapDelete("/api/records/{id}", (HttpContext context, string id, int? version) => Delete(context, data, id, version))
+        endpoints.MapDelete("/api/records/{id}", (HttpContext context, string id, int? version) => Delete(context, data, id, version, owners))
             .Needs(Need.Editor)
             .ChangesData();
         endpoints.MapGet("/api/trash", (HttpContext context) => Trash(context, data)).Needs(Need.Reader);
-        endpoints.MapPost("/api/trash/{id}/restore", (HttpContext context, string id) => Restore(context, data, id)).Needs(Need.Editor).ChangesData();
+        endpoints.MapPost("/api/trash/{id}/restore", (HttpContext context, string id) => Restore(context, data, id, owners)).Needs(Need.Editor).ChangesData();
         endpoints.MapGet("/api/records/{id}/history", (HttpContext context, string id) => History(context, data, id)).Needs(Need.Reader);
         endpoints.MapPost(
             "/api/records/{id}/history/{version}/restore",
-            (HttpContext context, string id, string version, VersionRequest request) => RestoreVersion(context, data, id, version, request, time))
+            (HttpContext context, string id, string version, VersionRequest request) => RestoreVersion(context, data, id, version, request, time, owners))
             .Needs(Need.Editor)
             .ChangesData();
     }
@@ -300,11 +302,15 @@ internal static class RecordsApi
 
     /// <summary>
     /// A record as the page gets it (docs/api.md, "Record"), for <c>GET /api/records/{id}</c>, the writes and the
-    /// <c>current</c> of a conflict: every field of its template, a <c>secret</c> without its value.
+    /// <c>current</c> of a conflict: every field of its template, a <c>secret</c> without its value; and its marks by the owner
+    /// for an admin (M4.18b, <see cref="Marks.OfRecord"/>), null for another session. Its change outside Kiler is only in the
+    /// alerts: <see cref="Kiler.Storage.DataCopy.ToRestore"/> waits for a load under way, which holds the copy while the share does not
+    /// answer, up to about 60 s, and the record is the most used read of an admin (the M4.18b security review).
     /// </summary>
-    internal static RecordResponse Record(RecordView view, RecordSet set, TeamFiles files)
+    internal static RecordResponse Record(RecordView view, RecordSet set, TeamFiles files, IOwnerAccounts owners)
     {
         var record = view.File.Model!;
+        var marks = Marks.For(set.Session, files, [], owners)?.OfRecord(record.Id, view);
         var fields = view.Template is { } template
             ? template.Fields.Zip(view.Fields).Select(pair => Field(pair.Second, pair.First.Type, set, files))
             : [];
@@ -321,7 +327,8 @@ internal static class RecordsApi
             Author(record.Authorship.CreatedBy, files),
             record.Authorship.CreatedAt,
             Author(record.Authorship.UpdatedBy, files),
-            record.Authorship.UpdatedAt);
+            record.Authorship.UpdatedAt,
+            marks is { } marked ? MarkResponse.Of(marked) : null);
     }
 
     private static Results<Ok<RecordsResponse>, BadRequest<ErrorResponse>, Conflict<ErrorResponse>> List(HttpContext context, KilerData data)
@@ -348,7 +355,7 @@ internal static class RecordsApi
                 [.. found.Fields.Select(field => new FieldFacetResponse(field.Key, [.. field.Values.Select(value => new ValueCountResponse(value.Value, value.Count))]))])));
     }
 
-    private static Results<Ok<RecordResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>> Get(HttpContext context, KilerData data, string id)
+    private static Results<Ok<RecordResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>> Get(HttpContext context, KilerData data, string id, IOwnerAccounts owners)
     {
         if (data.Files is not { } files || data.Records is not { } records)
         {
@@ -357,7 +364,7 @@ internal static class RecordsApi
 
         var set = records.Read(AccessRules.SessionOf(context));
         return Find(set, id) is { } view
-            ? TypedResults.Ok(Record(view, set, files))
+            ? TypedResults.Ok(Record(view, set, files, owners))
             : TypedResults.NotFound(new ErrorResponse(NotThere));
     }
 
@@ -403,7 +410,7 @@ internal static class RecordsApi
     }
 
     private static Results<Ok<RecordResponse>, Created<RecordResponse>, BadRequest<WriteErrorResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>, Conflict<ConflictResponse>> Create(
-        HttpContext context, KilerData data, RecordRequest request, TimeProvider time)
+        HttpContext context, KilerData data, RecordRequest request, TimeProvider time, IOwnerAccounts owners)
     {
         // Need.Editor lets no request through without a session.
         var author = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("A new record has no session.");
@@ -419,11 +426,11 @@ internal static class RecordsApi
 
         // A lock before the write, or after it before its record was read, is SessionLockedException, which the rights answer
         // as locked (host.md, "Rights").
-        return Answer(RecordActions.NewRecord(author, records, files, draft, time), author, records, files, created: true);
+        return Answer(RecordActions.NewRecord(author, records, files, draft, time), author, records, files, owners, created: true);
     }
 
     private static Results<Ok<RecordResponse>, Created<RecordResponse>, BadRequest<WriteErrorResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>, Conflict<ConflictResponse>> Edit(
-        HttpContext context, KilerData data, string id, RecordRequest request, TimeProvider time)
+        HttpContext context, KilerData data, string id, RecordRequest request, TimeProvider time, IOwnerAccounts owners)
     {
         var editor = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("An edit has no session.");
         if (request.Version is not { } version)
@@ -442,7 +449,7 @@ internal static class RecordsApi
             return TypedResults.Conflict(new ErrorResponse(SessionApi.NoData));
         }
 
-        return Answer(RecordActions.Edit(editor, records, id, version, draft, time), editor, records, files, created: false);
+        return Answer(RecordActions.Edit(editor, records, id, version, draft, time), editor, records, files, owners, created: false);
     }
 
     /// <summary>
@@ -450,7 +457,7 @@ internal static class RecordsApi
     /// and 200 for an edit; at a conflict, the 409 with the record as it is now.
     /// </summary>
     private static Results<Ok<RecordResponse>, Created<RecordResponse>, BadRequest<WriteErrorResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>, Conflict<ConflictResponse>> Answer(
-        RecordResult result, Session session, Records records, TeamFiles files, bool created)
+        RecordResult result, Session session, Records records, TeamFiles files, IOwnerAccounts owners, bool created)
     {
         if (result.Outcome is RecordOutcome.Done or RecordOutcome.Conflict)
         {
@@ -460,7 +467,7 @@ internal static class RecordsApi
                 return TypedResults.NotFound(new ErrorResponse(NotThere));
             }
 
-            var record = Record(view, records.Read(session), files);
+            var record = Record(view, records.Read(session), files, owners);
             return result.Outcome == RecordOutcome.Conflict ? TypedResults.Conflict(new ConflictResponse(Message(result.Outcome), record))
                 : created ? TypedResults.Created($"/api/records/{record.Id}", record)
                 : TypedResults.Ok(record);
@@ -532,7 +539,7 @@ internal static class RecordsApi
     /// the record as it is in the trash, so the page can offer to restore it; at a conflict, the 409 with the record as it is now.
     /// </summary>
     private static Results<Ok<TrashItemResponse>, BadRequest<WriteErrorResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>, Conflict<ConflictResponse>, JsonHttpResult<ErrorResponse>> Delete(
-        HttpContext context, KilerData data, string id, int? version)
+        HttpContext context, KilerData data, string id, int? version, IOwnerAccounts owners)
     {
         var editor = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("A delete has no session.");
         if (version is not { } over)
@@ -557,7 +564,7 @@ internal static class RecordsApi
             var set = records.Read(editor);
             return result.Outcome == RecordOutcome.Done
                 ? TypedResults.Ok(TrashItem(view, set, files))
-                : TypedResults.Conflict(new ConflictResponse(Message(result.Outcome), Record(view, set, files)));
+                : TypedResults.Conflict(new ConflictResponse(Message(result.Outcome), Record(view, set, files, owners)));
         }
 
         return result.Outcome switch
@@ -586,7 +593,7 @@ internal static class RecordsApi
     }
 
     /// <summary>The restore of a record from the trash (docs/api.md, <c>POST /api/trash/{id}/restore</c>): 200 with the record as the editor reads it.</summary>
-    private static Results<Ok<RecordResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>, JsonHttpResult<ErrorResponse>> Restore(HttpContext context, KilerData data, string id)
+    private static Results<Ok<RecordResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>, JsonHttpResult<ErrorResponse>> Restore(HttpContext context, KilerData data, string id, IOwnerAccounts owners)
     {
         var editor = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("A restore has no session.");
         if (data.Files is not { } files || data.Records is not { } records)
@@ -598,7 +605,7 @@ internal static class RecordsApi
         if (result.Outcome == RecordOutcome.Done)
         {
             return result.Record is { File.IsValid: true } view
-                ? TypedResults.Ok(Record(view, records.Read(editor), files))
+                ? TypedResults.Ok(Record(view, records.Read(editor), files, owners))
                 : TypedResults.NotFound(new ErrorResponse(NotThere));
         }
 
@@ -638,7 +645,7 @@ internal static class RecordsApi
     /// not have.
     /// </summary>
     private static Results<Ok<RecordResponse>, BadRequest<WriteErrorResponse>, NotFound<ErrorResponse>, Conflict<ErrorResponse>, Conflict<ConflictResponse>, JsonHttpResult<ErrorResponse>> RestoreVersion(
-        HttpContext context, KilerData data, string id, string version, VersionRequest request, TimeProvider time)
+        HttpContext context, KilerData data, string id, string version, VersionRequest request, TimeProvider time, IOwnerAccounts owners)
     {
         var editor = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("A restore has no session.");
         if (request.Version is not { } over)
@@ -665,7 +672,7 @@ internal static class RecordsApi
                 return TypedResults.NotFound(new ErrorResponse(NotThere));
             }
 
-            var record = Record(view, records.Read(editor), files);
+            var record = Record(view, records.Read(editor), files, owners);
             return result.Outcome == RecordOutcome.Done
                 ? TypedResults.Ok(record)
                 : TypedResults.Conflict(new ConflictResponse(Message(result.Outcome), record));

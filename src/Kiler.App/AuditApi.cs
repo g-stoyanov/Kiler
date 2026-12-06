@@ -11,7 +11,11 @@ namespace Kiler.App;
 /// <param name="Field">The key of the field.</param>
 /// <param name="Use"><c>show</c> or <c>copy</c>.</param>
 /// <param name="Level">The level of the field in the record.</param>
-internal sealed record AuditEntryResponse(DateTime At, string Account, string Record, string Name, string Field, string Use, int Level);
+/// <param name="Marks">
+/// The marks of the entry (M4.18b, docs/api.md, "Mark"): an owner of its file that is not its account, named, or unknown;
+/// empty without any (<see cref="Marks.OfAudit"/>).
+/// </param>
+internal sealed record AuditEntryResponse(DateTime At, string Account, string Record, string Name, string Field, string Use, int Level, IReadOnlyList<MarkResponse> Marks);
 
 /// <param name="Entries">The entries of the span, the newest first.</param>
 /// <param name="Skipped">
@@ -21,7 +25,8 @@ internal sealed record AuditResponse(IReadOnlyList<AuditEntryResponse> Entries, 
 
 /// <summary>
 /// <c>GET /api/admin/audit?from=&lt;UTC&gt;&amp;to=&lt;UTC&gt;</c> (M6.18, docs/api.md): the views of the secrets of the top level
-/// with <c>from</c> ≤ <c>at</c> &lt; <c>to</c>, read from the share at each request (<see cref="Audit.Read"/>), for an admin.
+/// with <c>from</c> ≤ <c>at</c> &lt; <c>to</c>, read from the share at each request (<see cref="Audit.Read"/>), for an admin,
+/// each with its marks by the owner of its file (M4.18b).
 /// A span that cannot be read is 400; offline, a share that cannot be reached and no data are 409.
 /// </summary>
 internal static class AuditApi
@@ -32,10 +37,10 @@ internal static class AuditApi
     /// <summary>The 409 of a read of the audit that the shared folder refused, offline too.</summary>
     public const string NotRead = "The audit cannot be read from the shared folder now. Try again once it can be reached.";
 
-    public static void Map(IEndpointRouteBuilder endpoints, KilerData data) =>
-        endpoints.MapGet("/api/admin/audit", (HttpContext context) => Read(context, data)).Needs(Need.Admin);
+    public static void Map(IEndpointRouteBuilder endpoints, KilerData data, IOwnerAccounts owners) =>
+        endpoints.MapGet("/api/admin/audit", (HttpContext context) => Read(context, data, owners)).Needs(Need.Admin);
 
-    private static Results<Ok<AuditResponse>, BadRequest<ErrorResponse>, Conflict<ErrorResponse>> Read(HttpContext context, KilerData data)
+    private static Results<Ok<AuditResponse>, BadRequest<ErrorResponse>, Conflict<ErrorResponse>> Read(HttpContext context, KilerData data, IOwnerAccounts owners)
     {
         if (!Audit.TryReadTime(One(context, "from"), out var from) || !Audit.TryReadTime(One(context, "to"), out var to))
         {
@@ -47,10 +52,14 @@ internal static class AuditApi
             return TypedResults.BadRequest(new ErrorResponse(reason));
         }
 
-        if (data.Files is null || data.Copy is not { } copy)
+        if (data.Files is not { } files || data.Copy is not { } copy)
         {
             return TypedResults.Conflict(new ErrorResponse(SessionApi.NoData));
         }
+
+        // Need.Admin lets no request through without the session of an admin; the marks of the audit need no change outside Kiler.
+        var admin = AccessRules.SessionOf(context) ?? throw new InvalidOperationException("The audit has no session.");
+        var marks = Marks.For(admin, files, [], owners) ?? throw new InvalidOperationException("Need.Admin let through a session that is not an admin's.");
 
         AuditSpan span;
         try
@@ -64,7 +73,8 @@ internal static class AuditApi
         }
 
         return TypedResults.Ok(new AuditResponse(
-            [.. span.Entries.Select(entry => new AuditEntryResponse(entry.At, entry.Account, entry.Record, entry.Name, entry.Field, Audit.NameOf(entry.Use), entry.Level))],
+            [.. span.Entries.Select(entry => new AuditEntryResponse(
+                entry.At, entry.Account, entry.Record, entry.Name, entry.Field, Audit.NameOf(entry.Use), entry.Level, MarkResponse.Of(marks.OfAudit(entry))))],
             span.Skipped));
     }
 

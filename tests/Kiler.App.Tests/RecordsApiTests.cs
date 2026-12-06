@@ -110,6 +110,51 @@ public sealed partial class RecordsApiTests : IDisposable
         Assert.Equal(error, (string?)(await ReadAsync(response))["error"]);
     }
 
+    /// <summary>
+    /// The record gives an admin its marks (M4.18b, docs/api.md, "Record" and "Mark"), and another session none. Every file of
+    /// the test has the owner of the account that runs it, made here one account: owned by a reader, the record is marked for
+    /// the reader, who is neither its author, the editor, nor an admin, and is not an editor; owned by its author, it has none.
+    /// </summary>
+    [Theory]
+    [InlineData(MadeUpKiler.Admin, MadeUpKiler.User, "ownerNotAllowed:demo.user,ownerNotEditor:demo.user")]
+    [InlineData(MadeUpKiler.Admin, MadeUpKiler.Editor, "")]
+    [InlineData(MadeUpKiler.Editor, MadeUpKiler.User, null)]
+    public async Task AnAdmin_GetsTheMarksOfARecord_ByItsOwner_AndAnotherSessionNone(string caller, string owner, string? expected)
+    {
+        using var data = NewData(guestMode: false);
+        await using var server = await StartAsync(data, caller, owners: new FakeOwners(owner, known: true));
+        using var client = await SignedInAsync(server);
+
+        var (answer, _) = await GetAsync(client, $"/api/records/{MadeUpKiler.Database}");
+
+        Assert.True(answer.ContainsKey("marks"), "The record leaves out the member of the marks.");
+        Assert.Equal(expected, answer["marks"] is JsonArray marks ? string.Join(",", marks.Select(mark => $"{(string?)mark!["reason"]}:{(string?)mark["owner"]}")) : null);
+    }
+
+    /// <summary>
+    /// The alerts of an admin list each stash and record with its marks by the owner (M4.18b): all of them when a reader owns
+    /// every file, none when the editor, their author, does.
+    /// </summary>
+    [Theory]
+    [InlineData(MadeUpKiler.User)]
+    [InlineData(MadeUpKiler.Editor)]
+    public async Task TheAlerts_GiveTheRecordsAndTheStashes_WithTheirMarksByTheOwner(string owner)
+    {
+        using var data = NewData(guestMode: false);
+        await using var server = await StartAsync(data, MadeUpKiler.Admin, owners: new FakeOwners(owner, known: true));
+        using var client = await SignedInAsync(server);
+
+        var (answer, _) = await GetAsync(client, "/api/admin/alerts");
+
+        string[] items = [$"stash|{MadeUpKiler.Payments}", $"stash|{MadeUpKiler.Prod}", $"record|{MadeUpKiler.Database}", "record|m4n5p6q7", "record|r8s9t0v1", $"record|{MadeUpKiler.Query}", $"record|{MadeUpKiler.GoneQuery}"];
+        string[] expected = owner == MadeUpKiler.User ? [.. items.Select(item => $"{item}|ownerNotAllowed:demo.user,ownerNotEditor:demo.user")] : [];
+        Assert.Equal(
+            expected,
+            answer["alerts"]!.AsArray()
+                .Where(alert => (string?)alert!["file"] is "stash" or "record")
+                .Select(alert => $"{(string?)alert!["file"]}|{(string?)alert["id"]}|{string.Join(",", alert["marks"]!.AsArray().Select(mark => $"{(string?)mark!["reason"]}:{(string?)mark["owner"]}"))}"));
+    }
+
     [Theory]
     [InlineData(Guest, """
         [{"key":"env","level":0,"kind":"value","value":"prod","levelName":null},
@@ -153,7 +198,8 @@ public sealed partial class RecordsApiTests : IDisposable
             + "\"description\":{\"key\":\"description\",\"level\":0,\"kind\":\"value\",\"value\":\"The main database\",\"levelName\":null},"
             + "\"tags\":[\"payments\"],\"levels\":[1,2],"
             + "\"createdBy\":{\"account\":\"demo.admin\",\"name\":\"Demo demo.admin\"},\"createdAt\":\"2026-09-30T08:10:00Z\","
-            + "\"updatedBy\":{\"account\":\"demo.editor\",\"name\":\"Demo demo.editor\"},\"updatedAt\":\"2026-10-21T11:32:00Z\"}",
+            + "\"updatedBy\":{\"account\":\"demo.editor\",\"name\":\"Demo demo.editor\"},\"updatedAt\":\"2026-10-21T11:32:00Z\","
+            + $"\"marks\":{(caller == MadeUpKiler.Admin ? "[]" : "null")}}}",
             answer.ToJsonString());
         Assert.True(!text.Contains(MadeUpKiler.SecretValue, StringComparison.Ordinal), "The record gives a secret value.");
     }
@@ -394,11 +440,13 @@ public sealed partial class RecordsApiTests : IDisposable
 
     /// <summary>
     /// Starts Kiler with the data and the account of the test, and the clock of its writes, by default the system's, and
-    /// waits until the copy is open. A fake clock that does not move never ends the first wait of the heartbeat.
+    /// waits until the copy is open. A fake clock that does not move never ends the first wait of the heartbeat. The owners of
+    /// the files are <paramref name="owners"/>, by default not known, so the marks of an admin have none by the owner.
     /// </summary>
-    private static async Task<KilerServer> StartAsync(KilerData data, string account, TimeProvider? time = null)
+    private static async Task<KilerServer> StartAsync(KilerData data, string account, TimeProvider? time = null, IOwnerAccounts? owners = null)
     {
-        var app = KilerHost.Build(new StartOptions { DataFolder = data.Folder }, data: data, account: new FakeAccount(account), time: time);
+        var app = KilerHost.Build(
+            new StartOptions { DataFolder = data.Folder }, data: data, account: new FakeAccount(account), time: time, owners: owners ?? FakeOwners.NotKnown);
         var server = await KilerServer.StartAsync(app, data.Folder);
         for (var waited = Stopwatch.StartNew(); data.State != DataState.Open; await Task.Delay(TimeSpan.FromMilliseconds(20), Cancel))
         {
