@@ -49,12 +49,20 @@ export function authorName(author: Author): string {
 }
 
 /**
- * Whether the session gets "Edit": an editor, while the template of the record can be used. A record whose template is
- * missing or does not fit has `fields` `[]`, and Kiler refuses its edit (docs/api.md, "Record"). The server checks
- * every request anyway.
+ * Whether the session gets "Edit": an editor, while the template of the record can be used and carries the admin seal.
+ * A record whose template is missing or does not fit has `fields` `[]`, and Kiler refuses its edit (docs/api.md,
+ * "Record"), as it does an edit of a template without a sealed version (M4.16b). The server checks every request anyway.
  */
-export function offersEdit(session: Session, record: RecordData): boolean {
-  return session.signedIn && session.canEdit && record.fields.length > 0;
+export function offersEdit(session: Session, record: RecordData, template: Template | undefined): boolean {
+  return session.signedIn && session.canEdit && record.fields.length > 0 && template?.sealed === true;
+}
+
+/**
+ * Whether the record page says, in place of "Edit", that Kiler refuses an edit of the record because its template has
+ * no sealed version (M4.19c): only to an editor, and only of a template that the page has and can use.
+ */
+export function editRefusedBySeal(session: Session, record: RecordData, template: Template | undefined): boolean {
+  return session.signedIn && session.canEdit && record.fields.length > 0 && template?.sealed === false;
 }
 
 /**

@@ -151,6 +151,14 @@ export const levelsChanged = 'levels.json has changed since you signed in. Sign 
 export const levelsNotSealed =
   'levels.json in the shared folder is not the version that an admin sealed last, so a rename would build on a change that someone made in it. Put back its sealed version first.';
 
+/**
+ * The 409 of a change of the rights of a user file that an admin has not sealed
+ * (`AdminApi.Message(AdminOutcome.UserNotSealed)` of Kiler.App), after which the panel leads to a new temporary password
+ * (M4.19c).
+ */
+export const userNotSealed =
+  'The user file is not sealed by an admin, so its rights are not changed. Give the user a new temporary password first: it seals the file as a reader, whose rights can then be set.';
+
 /** A user file as the admin's list shows it (`GET /api/admin/users`, M4.6). */
 export interface AdminUser {
   account: string;
@@ -461,6 +469,11 @@ export interface Template {
   icon: string;
   /** In the order of the template. */
   fields: TemplateField[];
+  /**
+   * Whether the public key of the session verifies the version given (M4.16b): only then does Kiler take a new record or
+   * an edit of it. Always false for a guest, who has no key to check a seal with.
+   */
+  sealed: boolean;
 }
 
 /** A file of `templates\` that does not fit. */
@@ -1263,8 +1276,15 @@ function readTemplates(body: unknown): Templates {
 }
 
 function readTemplate(body: unknown): Template {
-  if (isObject(body) && typeof body.id === 'string' && typeof body.name === 'string' && typeof body.icon === 'string') {
-    return { id: body.id, name: body.name, icon: body.icon, fields: readList(body.fields, readTemplateField) };
+  if (
+    isObject(body) &&
+    typeof body.id === 'string' &&
+    typeof body.name === 'string' &&
+    typeof body.icon === 'string' &&
+    typeof body.sealed === 'boolean'
+  ) {
+    const fields = readList(body.fields, readTemplateField);
+    return { id: body.id, name: body.name, icon: body.icon, fields, sealed: body.sealed };
   }
 
   throw new TypeError('Not a template.');

@@ -11,6 +11,10 @@ export const form = {
   toBrowse: 'To the records',
   cannotEdit: 'The template of this record is not there, or cannot be used, so the record cannot be changed.',
   noTemplates: 'No template can be used. An admin fixes the files in the folder templates.',
+  notSealed:
+    'The template of this record has been changed outside Kiler and does not carry the admin seal, so the record cannot be changed. An admin puts back its sealed version on the Alerts screen.',
+  noSealedTemplates:
+    'No template carries the admin seal, so no record can be added. An admin puts back their sealed versions on the Alerts screen.',
   template: 'Template',
   chooseTemplate: 'Choose a template',
   name: 'Name',

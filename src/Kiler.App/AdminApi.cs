@@ -133,6 +133,7 @@ internal static class AdminApi
         AdminOutcome.AdminLevel => "An admin has the top level. Take the admin right away first.",
         AdminOutcome.LevelsChanged => AccessRules.Message(AccessRefusal.LevelsChanged),
         AdminOutcome.NoAdminKey => "Your user file has no admin key, so Kiler cannot seal the change. Another admin gives you a new temporary password.",
+        // The page leads to a new temporary password on this sentence: userNotSealed of api.ts repeats it (M4.19c).
         AdminOutcome.UserNotSealed =>
             "The user file is not sealed by an admin, so its rights are not changed. Give the user a new temporary password first: it seals the file as a reader, whose rights can then be set.",
         AdminOutcome.LevelsNotSealed =>

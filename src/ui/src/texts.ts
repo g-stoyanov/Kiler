@@ -199,7 +199,11 @@ export const texts = {
     userTitle: (name: string, account: string) => `${name} (${account})`,
     passwordTitle: 'New temporary password',
     passwordIntro:
-      'For a change of level, and for a forgotten password. The level of the file is chosen; a user who has written another level into the file gets only the keys of the level that you choose.',
+      'For a change of level, and for a forgotten password. The level of a sealed file is chosen first; a user who has written another level into the file gets only the keys of the level that you choose.',
+    chooseLevel: 'Choose a level',
+    notSealedPassword:
+      'This file is not sealed by an admin, so its level and rights may have been written by its user. Choose the level yourself: the new temporary password makes the user a reader without the admin right, and seals the file, whose rights you can then set.',
+    toPassword: 'Give a new temporary password first, above: then the rights can be set.',
     adminLevel: 'An admin has the top level. Take the admin right away first to lower it.',
     givePassword: 'Make a new temporary password',
     givingPassword: 'Making the password…',

@@ -28,6 +28,7 @@ import {
   fieldViews,
   newDraft,
   newRecordFormState,
+  offeredTemplates,
   overwriteRequest,
   recordFormReducer,
   recordRequest,
@@ -145,11 +146,25 @@ export function RecordForm({ id, session }: { id?: string; session: Session }) {
     );
   }
 
-  if (record === null && templates.length === 0) {
+  if (record !== null && template?.sealed !== true) {
+    // Kiler refuses the edit of a record whose template has no sealed version (M4.16b).
     return (
       <section className="card stack">
         <h1>{title}</h1>
-        <p className="banner banner-warning">{t.noTemplates}</p>
+        <p className="banner banner-warning">{t.notSealed}</p>
+        <Link className="button" to={back}>
+          {t.cancel}
+        </Link>
+      </section>
+    );
+  }
+
+  const offered = offeredTemplates(templates);
+  if (record === null && offered.length === 0) {
+    return (
+      <section className="card stack">
+        <h1>{title}</h1>
+        <p className="banner banner-warning">{templates.length === 0 ? t.noTemplates : t.noSealedTemplates}</p>
       </section>
     );
   }
@@ -165,7 +180,7 @@ export function RecordForm({ id, session }: { id?: string; session: Session }) {
       back={back}
       draft={draft}
       start={start}
-      templates={templates}
+      templates={offered}
       levels={levels}
       session={session}
       // "Take theirs" of a conflict: the form of the record as it is now, without a new request.

@@ -10,6 +10,7 @@ import {
   fieldViews,
   levelOf,
   newDraft,
+  offeredTemplates,
   newRecordFormState,
   overwriteRequest,
   recordFormReducer,
@@ -57,6 +58,7 @@ const db: Template = {
   id: 'db',
   name: 'Server / database',
   icon: 'database',
+  sealed: true,
   fields: [
     field('env', 'select', { level: 0, options: ['prod', 'test', 'dev'] }),
     field('host', 'text', { required: true }),
@@ -70,6 +72,7 @@ const every: Template = {
   id: 'every',
   name: 'Every type',
   icon: 'note',
+  sealed: true,
   fields: [
     field('text', 'text'),
     field('multiline', 'multiline'),
@@ -154,6 +157,13 @@ function viewOf(draft: Draft, key: string) {
 function request(draft: Draft) {
   return recordRequest(draft, ['a1b2c3d4'], top, levels);
 }
+
+describe('offeredTemplates', () => {
+  it('offers for a new record only the templates with a sealed version, in their order (M4.19c)', () => {
+    expect(offeredTemplates([{ ...db, sealed: false }, every])).toEqual([every]);
+    expect(offeredTemplates([db, every])).toEqual([db, every]);
+  });
+});
 
 describe('newDraft', () => {
   it('has no template and no fields until one is chosen', () => {

@@ -13,6 +13,8 @@ export const record = {
   created: (who: string, when: string) => `Created by ${who}, ${when}`,
   changed: (who: string, when: string) => `Last changed by ${who}, ${when}`,
   edit: 'Edit',
+  editNotSealed:
+    'Its template has been changed outside Kiler and does not carry the admin seal, so Kiler refuses an edit of this record. An admin puts back its sealed version on the Alerts screen.',
   copyLabel: (label: string) => `Copy ${label}`,
   show: 'Show',
   showing: 'Showing…',

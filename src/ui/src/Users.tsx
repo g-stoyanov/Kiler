@@ -1,4 +1,4 @@
-import { useEffect, useId, useReducer, useState, type FormEvent } from 'react';
+import { useEffect, useId, useReducer, useRef, useState, type FormEvent, type Ref } from 'react';
 import {
   addUser,
   changeLevel,
@@ -18,6 +18,7 @@ import {
   checkNewUser,
   hasAdminProblems,
   isSealedAdmin,
+  leadsToNewPassword,
   keysGiven,
   levelChoices,
   levelLabel,
@@ -25,6 +26,7 @@ import {
   newUsersState,
   newUserRequest,
   rightsRequest,
+  startLevel,
   usersReducer,
   type NewUserProblems,
   type TemporaryPassword,
@@ -175,7 +177,7 @@ export function Users({ session }: { session: Session }) {
           // A file read again with other rights starts the panel again, so it sends no box as the old list had it (M4.14).
           key={`${chosen.account}:${String(chosen.canEdit)}:${String(chosen.isAdmin)}:${String(chosen.sealed)}`}
           user={chosen}
-          level={chosen.level}
+          toPassword={leadsToNewPassword(state.error)}
           levels={levels}
           sending={state.sending}
           onLevel={(level) => act(() => changeLevel(chosen.account, level))}
@@ -298,20 +300,35 @@ function LevelField({
   level,
   problem,
   onChange,
+  selectRef,
 }: {
   id: string;
   levels: AdminLevel[];
   choices: AdminLevel[];
-  level: number;
+  level: number | null;
   problem: string | undefined;
   onChange: (level: number) => void;
+  selectRef?: Ref<HTMLSelectElement>;
 }) {
-  const keys = keysGiven(level, levels)
-    .map((entry) => levelLabel(entry.level, levels))
-    .join(', ');
+  const keys =
+    level === null
+      ? ''
+      : keysGiven(level, levels)
+          .map((entry) => levelLabel(entry.level, levels))
+          .join(', ');
   return (
     <Field id={id} label={texts.users.levelField} problem={problem}>
-      <select id={id} value={level} onChange={(event) => onChange(Number(event.target.value))}>
+      <select
+        id={id}
+        ref={selectRef}
+        value={level ?? ''}
+        onChange={(event) => {
+          if (event.target.value !== '') {
+            onChange(Number(event.target.value));
+          }
+        }}
+      >
+        {level === null && <option value="">{texts.users.chooseLevel}</option>}
         {choices.map((entry) => (
           <option key={entry.level} value={entry.level}>
             {levelLabel(entry.level, levels)}
@@ -404,12 +421,13 @@ function NewUserPanel({
 }
 
 /**
- * The actions on another user: a new temporary password with a level that the admin gives, the level of the file
- * chosen first (M4.6), and the rights, sent whole. An admin keeps the top level.
+ * The actions on another user: a new temporary password with a level that the admin gives, the level of a sealed file
+ * chosen first (M4.6, M4.19c), and the rights, sent whole. An admin keeps the top level. After the 409 of the rights of a
+ * file that is not sealed (`toPassword`), the panel leads to the new temporary password.
  */
 function UserPanel({
   user,
-  level,
+  toPassword,
   levels,
   sending,
   onLevel,
@@ -417,7 +435,7 @@ function UserPanel({
   onClose,
 }: {
   user: AdminUser;
-  level: number;
+  toPassword: boolean;
   levels: AdminLevel[];
   sending: boolean;
   onLevel: (level: number) => void;
@@ -428,15 +446,21 @@ function UserPanel({
   const t = texts.users;
   const sealedAdmin = isSealedAdmin(user);
   const choices = levelChoices(levels, sealedAdmin);
-  const [chosenLevel, setChosenLevel] = useState(() =>
-    choices.some((entry) => entry.level === level) ? level : (choices[0]?.level ?? level),
-  );
+  const [chosenLevel, setChosenLevel] = useState(() => startLevel(user, choices));
+  const levelRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (toPassword) {
+      levelRef.current?.focus();
+    }
+  }, [toPassword]);
   const [rights, setRightsForm] = useState<Rights>({ canEdit: user.canEdit, isAdmin: user.isAdmin });
   const rightsChanged = rights.canEdit !== user.canEdit || rights.isAdmin !== user.isAdmin;
 
   const sendLevel = (event: FormEvent) => {
     event.preventDefault();
-    onLevel(chosenLevel);
+    if (chosenLevel !== null) {
+      onLevel(chosenLevel);
+    }
   };
 
   const sendRights = (event: FormEvent) => {
@@ -452,6 +476,11 @@ function UserPanel({
           <legend>{t.passwordTitle}</legend>
           <p className="muted">{t.passwordIntro}</p>
           {sealedAdmin && <p className="muted">{t.adminLevel}</p>}
+          {!user.sealed && (
+            <p className="banner banner-warning" role="status">
+              {t.notSealedPassword}
+            </p>
+          )}
           <LevelField
             id={`${id}-level`}
             levels={levels}
@@ -459,9 +488,10 @@ function UserPanel({
             level={chosenLevel}
             problem={undefined}
             onChange={setChosenLevel}
+            selectRef={levelRef}
           />
           <div>
-            <button type="submit" disabled={sending}>
+            <button type="submit" disabled={sending || chosenLevel === null}>
               {sending ? t.givingPassword : t.givePassword}
             </button>
           </div>
@@ -487,6 +517,7 @@ function UserPanel({
             {t.admin}
           </label>
           {rights.isAdmin && !user.isAdmin && <p className="muted">{t.makeAdmin}</p>}
+          {toPassword && <p className="muted">{t.toPassword}</p>}
           <div>
             <button type="submit" disabled={sending || !rightsChanged}>
               {sending ? t.savingRights : t.saveRights}

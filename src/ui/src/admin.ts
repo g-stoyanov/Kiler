@@ -2,6 +2,7 @@ import {
   ApiError,
   levelsChanged,
   levelsNotSealed,
+  userNotSealed,
   type AdminLevel,
   type AdminUser,
   type AdminUserAnswer,
@@ -76,6 +77,28 @@ export function levelChoices(levels: AdminLevel[], isAdmin: boolean): AdminLevel
  */
 export function isSealedAdmin(user: AdminUser): boolean {
   return user.isAdmin && user.sealed;
+}
+
+/**
+ * The level that the picker of a new temporary password starts on (M4.19c): the level of a sealed file, or the first
+ * choice when it is not one, and none for a file that is not sealed, whose level its user can write (the M4.9 security
+ * review), so the admin chooses it.
+ */
+export function startLevel(user: AdminUser, choices: AdminLevel[]): number | null {
+  if (!user.sealed || user.level === null) {
+    return null;
+  }
+
+  const level = user.level;
+  return choices.some((entry) => entry.level === level) ? level : (choices[0]?.level ?? null);
+}
+
+/**
+ * Whether a refusal of the users screen leads to a new temporary password (M4.19c): the 409 of a change of the rights of
+ * a file that is not sealed, which a new temporary password seals as a reader.
+ */
+export function leadsToNewPassword(message: string | undefined): boolean {
+  return message === userNotSealed;
 }
 
 /** The rights of the panel as Kiler takes them: with the rights that the list showed, which Kiler compares with the file. */

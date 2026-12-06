@@ -5,6 +5,7 @@ import {
   checkNewUser,
   hasAdminProblems,
   isSealedAdmin,
+  leadsToNewPassword,
   keysGiven,
   leadsToPutBack,
   levelChoices,
@@ -13,12 +14,21 @@ import {
   newUserRequest,
   newUsersState,
   rightsRequest,
+  startLevel,
   usersReducer,
   type NewUserForm,
   type UsersState,
   userMarkLines,
 } from './admin.ts';
-import { ApiError, levelsChanged, levelsNotSealed, type AdminLevel, type AdminUser, type AdminUsers } from './api.ts';
+import {
+  ApiError,
+  levelsChanged,
+  levelsNotSealed,
+  userNotSealed,
+  type AdminLevel,
+  type AdminUser,
+  type AdminUsers,
+} from './api.ts';
 import { texts } from './texts.ts';
 
 const levels: AdminLevel[] = [
@@ -104,6 +114,28 @@ describe('the levels', () => {
     expect(isSealedAdmin({ ...user, isAdmin: true })).toBe(true);
     expect(isSealedAdmin({ ...user, isAdmin: true, sealed: false })).toBe(false);
     expect(isSealedAdmin({ ...user, isAdmin: false })).toBe(false);
+  });
+});
+
+describe('startLevel', () => {
+  it('starts on the level of a sealed file', () => {
+    expect(startLevel(user, levelChoices(levels, false))).toBe(2);
+  });
+
+  it('starts on the first choice when the level of a sealed file is not one', () => {
+    expect(startLevel({ ...user, isAdmin: true, level: 2 }, levelChoices(levels, true))).toBe(3);
+  });
+
+  it('starts empty for a file that is not sealed, whose level its user can write (M4.9, M4.19c)', () => {
+    expect(startLevel({ ...user, level: 3, sealed: false }, levelChoices(levels, false))).toBeNull();
+  });
+});
+
+describe('leadsToNewPassword', () => {
+  it('is the 409 of the rights of a file that is not sealed, and no other refusal', () => {
+    expect(leadsToNewPassword(userNotSealed)).toBe(true);
+    expect(leadsToNewPassword(levelsNotSealed)).toBe(false);
+    expect(leadsToNewPassword(undefined)).toBe(false);
   });
 });
 

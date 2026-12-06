@@ -175,11 +175,15 @@ const templates = new Map<string, Template>([
       id: 'db',
       name: 'Database server',
       icon: 'database',
+      sealed: true,
       fields: [field('env', 'Environment', true), field('kind', 'Kind of server', false)],
     },
   ],
-  ['link', { id: 'link', name: 'Link', icon: 'link', fields: [field('kind', 'Kind of link', true)] }],
-  ['sql', { id: 'sql', name: 'SQL query', icon: 'code', fields: [field('env', 'Database environment', true)] }],
+  ['link', { id: 'link', name: 'Link', icon: 'link', sealed: true, fields: [field('kind', 'Kind of link', true)] }],
+  [
+    'sql',
+    { id: 'sql', name: 'SQL query', icon: 'code', sealed: true, fields: [field('env', 'Database environment', true)] },
+  ],
 ]);
 
 describe('the filters', () => {

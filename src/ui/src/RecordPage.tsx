@@ -25,6 +25,7 @@ import {
   authorName,
   fieldRows,
   hideAtSessionChange,
+  editRefusedBySeal,
   offersEdit,
   recordMarkLines,
   offersSecret,
@@ -249,7 +250,7 @@ function RecordView({
           <span className="mark">{template?.name ?? record.template}</span>
         </div>
         <div className="buttons">
-          {offersEdit(session, record) && (
+          {offersEdit(session, record, template) && (
             <Link className="button" to={`${recordPath(record.id)}/edit`}>
               {texts.record.edit}
             </Link>
@@ -283,6 +284,11 @@ function RecordView({
         <div className="banner banner-warning" role="status">
           <MarkLines lines={marks} />
         </div>
+      )}
+      {editRefusedBySeal(session, record, template) && (
+        <p className="banner banner-warning" role="status">
+          {texts.record.editNotSealed}
+        </p>
       )}
       {record.fields.length === 0 && (
         <p className="banner banner-warning" role="status">

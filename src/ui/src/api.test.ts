@@ -778,6 +778,7 @@ const template = {
   id: 'db',
   name: 'Server / database',
   icon: 'database',
+  sealed: true,
   fields: [
     templateField('env', 'select', { level: 0, filter: true, options: ['prod', 'test', 'dev'] }),
     templateField('password', 'secret', { level: null, levelByEnv: { prod: 3, test: 2, dev: 1 } }),
@@ -886,6 +887,11 @@ describe('the reads of the records', () => {
       { templates: [{ ...template, fields: [templateField('password', 'secret', { levelByEnv: { prod: '3' } })] }] },
     ],
     ['templates without the invalid ones', () => getTemplates(), { templates: [template] }],
+    [
+      'a template without sealed',
+      () => getTemplates(),
+      { templates: [{ ...template, sealed: undefined }], invalid: [] },
+    ],
     ['a level without its name', () => getLevels(), { levels: [{ level: 0 }] }],
     [
       'a record of the list without its version',

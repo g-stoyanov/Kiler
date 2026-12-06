@@ -90,6 +90,14 @@ export interface Draft {
   asked: Partial<Record<string, number>>;
 }
 
+/**
+ * The templates that the form offers for a new record: only those with a sealed version, as Kiler refuses a new record
+ * of another (M4.16b, M4.19c).
+ */
+export function offeredTemplates(templates: Template[]): Template[] {
+  return templates.filter((template) => template.sealed);
+}
+
 /** A new record, with its template when one is chosen. */
 export function newDraft(template: Template | null): Draft {
   const draft: Draft = { template: null, start: null, name: '', tags: [], values: {}, asked: {} };

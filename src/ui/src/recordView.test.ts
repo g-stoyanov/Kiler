@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type RecordData, type RecordField, type Session, type Template } from './api.ts';
 import {
+  editRefusedBySeal,
   fieldRows,
   hideAtSessionChange,
   keepsShown,
@@ -72,18 +73,32 @@ describe('the stash path', () => {
 });
 
 describe('who gets "Edit"', () => {
-  it('is an editor, while the template of the record can be used', () => {
-    expect(offersEdit(editor, record)).toBe(true);
+  const sealed: Template = { id: 'db', name: 'Server / database', icon: 'database', sealed: true, fields: [] };
+  const notSealed: Template = { ...sealed, sealed: false };
+
+  it('is an editor, while the template of the record can be used and is sealed', () => {
+    expect(offersEdit(editor, record, sealed)).toBe(true);
+    expect(editRefusedBySeal(editor, record, sealed)).toBe(false);
   });
 
   it('is no one for a record whose template is missing or does not fit', () => {
-    expect(offersEdit(editor, { ...record, fields: [] })).toBe(false);
+    expect(offersEdit(editor, { ...record, fields: [] }, sealed)).toBe(false);
+    expect(offersEdit(editor, record, undefined)).toBe(false);
+    expect(editRefusedBySeal(editor, { ...record, fields: [] }, notSealed)).toBe(false);
+    expect(editRefusedBySeal(editor, record, undefined)).toBe(false);
+  });
+
+  it('is no one for a template without a sealed version, and the page says so to an editor (M4.19c)', () => {
+    expect(offersEdit(editor, record, notSealed)).toBe(false);
+    expect(editRefusedBySeal(editor, record, notSealed)).toBe(true);
+    expect(editRefusedBySeal(reader, record, notSealed)).toBe(false);
+    expect(editRefusedBySeal(guest, record, notSealed)).toBe(false);
   });
 
   it('is not a user without the right to edit, or a guest', () => {
-    expect(offersEdit(reader, record)).toBe(false);
-    expect(offersEdit(guest, record)).toBe(false);
-    expect(offersEdit({ ...guest, canEdit: true }, record)).toBe(false);
+    expect(offersEdit(reader, record, sealed)).toBe(false);
+    expect(offersEdit(guest, record, sealed)).toBe(false);
+    expect(offersEdit({ ...guest, canEdit: true }, record, sealed)).toBe(false);
   });
 });
 
@@ -108,6 +123,7 @@ describe('the fields', () => {
     id: 'db',
     name: 'Server / database',
     icon: 'database',
+    sealed: true,
     fields: [
       ['host', 'Host', 'text'],
       ['link', 'Console', 'url'],
